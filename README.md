@@ -19,6 +19,8 @@ Set these server-side environment variables for Production and Preview as approp
 - `SUPABASE_SERVICE_ROLE_KEY`: Supabase service-role key. Keep this secret; never use a `NEXT_PUBLIC_` prefix.
 - `FPL_SYNC_SECRET`: long random bearer secret used to protect the sync endpoint.
 - `FPL_SEASON_CODE`: optional season override, e.g. `2026/27`. If omitted, the server infers the season from the date.
+- `FPL_MANAGER_ID`: public FPL Team ID used by the scheduled sync.
+- `CRON_SECRET`: long random secret used to authenticate Vercel Cron requests. Configure this as a Vercel environment variable.
 
 In Supabase Dashboard, add `fpl_cortex` to **Project Settings → API → Exposed schemas** so the server-side Supabase client can address this schema. The schema's table grants remain backend-only: do not grant `anon` or `authenticated` access.
 
@@ -34,7 +36,9 @@ Content-Type: application/json
 {"manager_id": 123456}
 ```
 
-`manager_id` is the public FPL Team ID, not a login credential. A successful response includes a sync run ID, record counts and any partial-ingestion warnings.
+`manager_id` is the public FPL Team ID, not a login credential. A successful response includes a sync run ID, record counts and any partial-ingestion warnings. Historical deadline snapshots are only imported once; the current gameweek receives a fresh live snapshot on each run.
+
+A Vercel Cron job is configured in `vercel.json` to run once daily at 05:00 UTC. It calls the same endpoint using an authenticated GET request and the `FPL_MANAGER_ID` environment variable. Change the schedule in `vercel.json` if a different capture time is needed.
 
 ## Local development
 
