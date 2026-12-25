@@ -68,7 +68,7 @@ export async function syncManager(managerId: number): Promise<SyncResult> {
 
     const teamRows = bootstrap.teams.map(t => ({
       season_id: seasonId, fpl_team_id: t.id, name: t.name, short_name: t.short_name,
-      strength_overall_home: t.strength, strength_overall_away: t.strength,
+      strength_overall_home: t.strength_overall_home, strength_overall_away: t.strength_overall_away,
       strength_attack_home: t.strength_attack_home, strength_attack_away: t.strength_attack_away,
       strength_defence_home: t.strength_defence_home, strength_defence_away: t.strength_defence_away
     }));
@@ -168,10 +168,18 @@ export async function syncManager(managerId: number): Promise<SyncResult> {
     const currentEvent = bootstrap.events.find(e => e.is_current)?.id
       ?? bootstrap.events.find(e => e.is_next)?.id
       ?? entry.current_event;
+    const existingSnapshots = await checked<any[]>(
+      db.from("squad_snapshots").select("gameweek,snapshot_type").eq("manager_season_id", managerSeason.id)
+    );
+    const historicalSnapshotGws = new Set(
+      existingSnapshots.filter(s => s.snapshot_type === "deadline").map(s => Number(s.gameweek))
+    );
     const eventIds = Array.from(new Set([
       ...(history.current ?? []).map(h => h.event),
       ...(currentEvent ? [currentEvent] : [])
-    ])).filter(Boolean).sort((a, b) => a - b);
+    ])).filter(Boolean)
+      .filter(gameweek => gameweek === currentEvent || !historicalSnapshotGws.has(gameweek))
+      .sort((a, b) => a - b);
     const snapshotResults = await concurrencyMap(eventIds, 3, async gameweek => {
       try {
         const picksData = await fplGet<Picks>(`entry/${managerId}/event/${gameweek}/picks/`);
