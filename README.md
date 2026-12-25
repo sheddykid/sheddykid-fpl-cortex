@@ -1,29 +1,63 @@
 # Sheddykid FPL Cortex
 
-A personal-first Fantasy Premier League intelligence MCP, designed to support multiple managers in a future public release.
+A personal-first Fantasy Premier League intelligence MCP, designed for a future multi-user public release.
 
-## Current status
+## Agreed MCP tool interface
 
-**Foundation stage — read-only tools using the official FPL API.**
+The MCP exposes exactly these 25 tools:
 
-Initial tools:
+1. `get_player_analysis`
+2. `compare_players`
+3. `get_player_form`
+4. `get_opponent_history`
+5. `get_injury_report`
+6. `get_set_piece_takers`
+7. `get_tactical_roles`
+8. `get_team_analysis`
+9. `get_fixture_analysis`
+10. `get_fixture_runs`
+11. `get_disciplinary_risk`
+12. `get_price_predictions`
+13. `calculate_selling_price`
+14. `analyse_transfer`
+15. `find_transfer_targets`
+16. `optimise_squad`
+17. `recommend_starting_xi`
+18. `recommend_captain`
+19. `evaluate_transfer_hit`
+20. `analyse_chip_strategy`
+21. `get_blank_double_gameweeks`
+22. `get_fpl_community_consensus`
+23. `get_differentials`
+24. `predict_player_points`
+25. `analyse_rank_strategy`
 
-- `get_gameweek_overview` — current/next gameweek and related fixtures.
-- `search_players` — search players by name or club.
-- `get_player_analysis` — player profile, season statistics, availability information and match history.
-- `get_manager_squad` — public manager entry and gameweek picks using an FPL Team ID.
+No unrelated starter tools are part of the interface.
 
-All data is retrieved from the public Fantasy Premier League API. Results include a retrieval timestamp. The initial implementation does not make transfer decisions, predict points, or write to the database.
+## Implementation status
+
+The MCP interface is registered. The first implementation pass currently provides live official-FPL-backed functionality for player analysis, player comparison, recent form, FPL availability fields, set-piece ordering fields, team summaries, fixture runs, blank/double-gameweek inspection, disciplinary data, differential discovery, transfer-target discovery, selling-price calculation and a clearly labelled basic points-per-game baseline.
+
+The remaining tools are registered but intentionally return an explicit `module_not_implemented` status until their required data sources, analytical logic and validation are built. In particular, opponent-specific history, tactical-role changes, price predictions, transfer/squad optimisation, XI/captain/chip decisions, community consensus and rank strategy must not be presented as complete before their evidence and calculations exist.
+
+## Data and evidence principles
+
+- Official FPL API is the initial live data source.
+- Every result includes a retrieval timestamp and source context.
+- FPL availability fields can lag press conferences; late team news needs corroboration.
+- Community claims must eventually include source links, timestamps and confidence.
+- Predictions must expose their method, assumptions and uncertainty.
+- No invented injury, tactical, price or community information.
 
 ## Architecture
 
-- Runtime: TypeScript on Node.js
+- Runtime: TypeScript / Node.js
 - Hosting: Vercel Functions
-- MCP transport: Streamable HTTP via `mcp-handler` v2
-- Data source: Official Fantasy Premier League API
+- MCP transport: Streamable HTTP via `mcp-handler`
+- Initial data source: Official Fantasy Premier League API
 - Planned persistence: dedicated `fpl_cortex` schema inside the existing GeoLens Supabase project
 
-The FPL schema will be kept separate from GeoLens application tables. No GeoLens tables are modified by this initial server.
+FPL Cortex and GeoLens will use separate database schemas and separate Vercel environment configuration. The initial MCP does not modify GeoLens tables.
 
 ## Local development
 
@@ -39,24 +73,24 @@ MCP endpoint: `http://localhost:3000/api/mcp`
 
 ## Deployment
 
-Import this repository into Vercel. The project uses the `api/mcp.ts` Vercel Function entrypoint. After deployment, the endpoint will be:
+The Vercel project is connected to this repository. After a successful deployment, the MCP endpoint is:
 
 ```
 https://YOUR-VERCEL-DOMAIN/api/mcp
 ```
 
-## Security and privacy
+## Privacy and security
 
-- Never commit Supabase service-role keys, database passwords, FPL private credentials, or other secrets.
-- The manager tool only accepts a public FPL Team ID and reads public entry/picks endpoints.
-- Supabase integration, user authentication, ownership policies and private decision history will be added in a later stage before public multi-user release.
+- Manager squad tools will use public FPL Team IDs; no FPL account password is required.
+- Never commit Supabase service-role keys, database passwords or private credentials.
+- Supabase authentication, row-level security and per-user data ownership must be implemented before public multi-user release.
 
 ## Roadmap
 
-1. Establish and test the read-only MCP endpoint.
-2. Add isolated Supabase persistence and migrations.
-3. Add injury/news, set-piece and tactical-role intelligence with source attribution and freshness.
-4. Add fixture analysis, player comparisons and opponent-specific history.
-5. Build expected-points and price-change models, then backtest them against historical outcomes.
-6. Add transfer, captaincy, starting XI, chip and rank-strategy tools.
-7. Add multi-user authentication, per-user FPL Team IDs, quotas and operational monitoring.
+1. Validate the 25-tool MCP endpoint and deployment.
+2. Complete each registered tool with documented data sources and tests.
+3. Add isolated Supabase persistence and migrations.
+4. Add injury/news, set-piece and tactical-role intelligence with freshness and source attribution.
+5. Build expected-points, price-change and transfer models; backtest against historical outcomes.
+6. Add decision optimisation for transfers, XI, captaincy, hits, chips and rank strategy.
+7. Add multi-user authentication, per-user FPL Team IDs, quotas and monitoring.
