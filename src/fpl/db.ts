@@ -12,7 +12,7 @@ export const db = createClient(url, serviceKey, {
   auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false }
 });
 
-export async function checked<T>(query: PromiseLike<{ data: T; error: { message: string } | null }>): Promise<T> {
+export async function checked<T = any>(query: any): Promise<T> {
   const { data, error } = await query;
   if (error) throw new Error(error.message);
   return data;
