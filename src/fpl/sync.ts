@@ -74,7 +74,7 @@ export async function syncManager(managerId: number): Promise<SyncResult> {
     }));
     const savedTeams = await upsertMany("teams", teamRows, "season_id,fpl_team_id");
     counts.teams = savedTeams.length;
-    const teamIdByFplId = new Map<number, string>(savedTeams.map(t => [t.fpl_team_id, t.id]));
+    const teamIdByFplId = new Map<number, string>(savedTeams.map(t => [Number(t.fpl_team_id), String(t.id)] as [number, string]));
 
     const duplicateNames = new Map<string, number>();
     for (const p of bootstrap.elements) {
@@ -90,7 +90,7 @@ export async function syncManager(managerId: number): Promise<SyncResult> {
     });
     const savedPlayers = await upsertMany("players", playerRows, "identity_key");
     counts.players = savedPlayers.length;
-    const playerByIdentity = new Map<string, string>(savedPlayers.map(p => [p.identity_key, p.id]));
+    const playerByIdentity = new Map<string, string>(savedPlayers.map(p => [String(p.identity_key), String(p.id)] as [string, string]));
     const playerRowsByFpl = bootstrap.elements.map(p => {
       const baseKey = `${cleanIdentity(p)}:${p.element_type}`;
       const identity = (duplicateNames.get(baseKey) ?? 0) > 1 ? `${baseKey}:fpl-${p.id}` : baseKey;
@@ -105,12 +105,26 @@ export async function syncManager(managerId: number): Promise<SyncResult> {
         penalties_order: p.penalties_order,
         corners_and_indirect_freekicks_order: p.corners_and_indirect_freekicks_order,
         direct_freekicks_order: p.direct_freekicks_order,
+        goals_scored: p.goals_scored ?? 0, assists: p.assists ?? 0,
+        clean_sheets: p.clean_sheets ?? 0, goals_conceded: p.goals_conceded ?? 0,
+        own_goals: p.own_goals ?? 0, penalties_saved: p.penalties_saved ?? 0,
+        penalties_missed: p.penalties_missed ?? 0, yellow_cards: p.yellow_cards ?? 0,
+        red_cards: p.red_cards ?? 0, saves: p.saves ?? 0, bonus: p.bonus ?? 0,
+        bps: p.bps ?? 0, starts: p.starts ?? 0,
+        expected_goals: asNumber(p.expected_goals),
+        expected_assists: asNumber(p.expected_assists),
+        expected_goal_involvements: asNumber(p.expected_goal_involvements),
+        expected_goals_conceded: asNumber(p.expected_goals_conceded),
+        ict_index: asNumber(p.ict_index), influence: asNumber(p.influence),
+        creativity: asNumber(p.creativity), threat: asNumber(p.threat),
+        tackles: p.tackles ?? 0, recoveries: p.recoveries ?? 0,
+        clearances_blocks_interceptions: p.clearances_blocks_interceptions ?? 0,
         source_updated_at: new Date().toISOString()
       };
     });
     const savedPlayerSeasons = await upsertMany("player_seasons", playerRowsByFpl, "season_id,fpl_player_id");
     counts.player_seasons = savedPlayerSeasons.length;
-    const playerSeasonByFplId = new Map<number, string>(savedPlayerSeasons.map(p => [p.fpl_player_id, p.id]));
+    const playerSeasonByFplId = new Map<number, string>(savedPlayerSeasons.map(p => [Number(p.fpl_player_id), String(p.id)] as [number, string]));
 
     const fixtureRows = (await fplGet<any[]>("fixtures/")).map(f => ({
       season_id: seasonId, fpl_fixture_id: f.id, gameweek: f.event,
@@ -168,6 +182,54 @@ export async function syncManager(managerId: number): Promise<SyncResult> {
     const currentEvent = bootstrap.events.find(e => e.is_current)?.id
       ?? bootstrap.events.find(e => e.is_next)?.id
       ?? entry.current_event;
+
+    // Backfill completed gameweek player totals once; refresh the live gameweek on each run.
+    const existingStatRows = await checked<any[]>(
+      db.from("player_gameweek_stats").select("gameweek")
+    );
+    const existingStatGws = new Set(existingStatRows.map(row => Number(row.gameweek)));
+    const statEventIds = bootstrap.events
+      .filter(event => event.is_finished || event.is_current)
+      .map(event => Number(event.id))
+      .filter(gameweek => gameweek === currentEvent || !existingStatGws.has(gameweek));
+    const statResults = await concurrencyMap(statEventIds, 3, async gameweek => {
+      try {
+        const live = await fplGet<{ elements: Array<{ id: number; stats: Record<string, any> }> }>(
+          `event/${gameweek}/live/`
+        );
+        const rows = (live.elements ?? []).flatMap(element => {
+          const playerSeasonId = playerSeasonByFplId.get(element.id);
+          if (!playerSeasonId) return [];
+          const s = element.stats ?? {};
+          return [{
+            player_season_id: playerSeasonId, gameweek,
+            minutes: Number(s.minutes ?? 0), points: Number(s.total_points ?? 0),
+            goals_scored: Number(s.goals_scored ?? 0), assists: Number(s.assists ?? 0),
+            clean_sheets: Number(s.clean_sheets ?? 0), goals_conceded: Number(s.goals_conceded ?? 0),
+            own_goals: Number(s.own_goals ?? 0), penalties_saved: Number(s.penalties_saved ?? 0),
+            penalties_missed: Number(s.penalties_missed ?? 0), yellow_cards: Number(s.yellow_cards ?? 0),
+            red_cards: Number(s.red_cards ?? 0), saves: Number(s.saves ?? 0),
+            bonus: Number(s.bonus ?? 0), bps: Number(s.bps ?? 0), starts: Number(s.starts ?? 0),
+            expected_goals: asNumber(s.expected_goals), expected_assists: asNumber(s.expected_assists),
+            expected_goal_involvements: asNumber(s.expected_goal_involvements),
+            expected_goals_conceded: asNumber(s.expected_goals_conceded),
+            ict_index: asNumber(s.ict_index), influence: asNumber(s.influence),
+            creativity: asNumber(s.creativity), threat: asNumber(s.threat),
+            source_payload: s, source_updated_at: new Date().toISOString()
+          }];
+        });
+        await upsertMany("player_gameweek_stats", rows, "player_season_id,gameweek");
+        return { count: rows.length, warning: null as string | null };
+      } catch (error) {
+        return {
+          count: 0,
+          warning: `GW${gameweek} player statistics unavailable: ${error instanceof Error ? error.message : "unknown error"}`
+        };
+      }
+    });
+    counts.player_gameweek_stats = statResults.reduce((sum, result) => sum + result.count, 0);
+    warnings.push(...statResults.flatMap(result => result.warning ? [result.warning] : []));
+
     const existingSnapshots = await checked<any[]>(
       db.from("squad_snapshots").select("gameweek,snapshot_type").eq("manager_season_id", managerSeason.id)
     );
