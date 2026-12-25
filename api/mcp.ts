@@ -164,7 +164,8 @@ async function execute(name:string,a:any) {
     }
     case "find_transfer_targets": {
       const source=a.player_id?find(a.player_id):null;
-      const positionId=source?.element_type??({goalkeeper:1,defender:2,midfielder:3,forward:4} as any)[a.position];
+      const positionMap: Record<string,number> = {goalkeeper:1,defender:2,midfielder:3,forward:4};
+      const positionId=source?.element_type??(a.position ? positionMap[a.position] : undefined);
       if(!positionId) throw new Error("Supply player_id or position.");
       const budget=(source?.now_cost??300)+(a.bank_m??0)*10;
       return {targets:all.filter(p=>p.element_type===positionId&&p.now_cost<=budget&&p.minutes>=90).sort((x,y)=>y.total_points-x.total_points).slice(0,a.limit??15).map(p=>playerCard(p,b)),budget_m:budget/10,note:"Ranked by season points; fixture and minutes-adjusted projections are not yet applied."};
