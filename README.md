@@ -2,6 +2,50 @@
 
 A personal-first Fantasy Premier League intelligence MCP, designed for a future multi-user public release.
 
+## Current implementation
+
+- MCP endpoint: `/api/mcp` with the agreed 25-tool interface.
+- Official FPL data ingestion endpoint: `POST /api/sync`.
+- Database: dedicated `fpl_cortex` schema in Supabase.
+- Sync supports current season teams, player and player-season records, fixtures, a public manager profile, manager gameweek results, transfer records and historical/current squad-pick snapshots where the FPL API serves them.
+- Sync runs are logged in `fpl_cortex.sync_runs`; repeated imports upsert stable records rather than duplicating them.
+- The sync endpoint requires a bearer secret. It does not ask for or store an FPL password.
+
+## Configure the Vercel environment
+
+Set these server-side environment variables for Production and Preview as appropriate:
+
+- `SUPABASE_URL`: Supabase project URL.
+- `SUPABASE_SERVICE_ROLE_KEY`: Supabase service-role key. Keep this secret; never use a `NEXT_PUBLIC_` prefix.
+- `FPL_SYNC_SECRET`: long random bearer secret used to protect the sync endpoint.
+- `FPL_SEASON_CODE`: optional season override, e.g. `2026/27`. If omitted, the server infers the season from the date.
+
+In Supabase Dashboard, add `fpl_cortex` to **Project Settings → API → Exposed schemas** so the server-side Supabase client can address this schema. The schema's table grants remain backend-only: do not grant `anon` or `authenticated` access.
+
+## Run a manager sync
+
+Send a POST request to:
+
+```text
+https://YOUR-VERCEL-DOMAIN/api/sync
+Authorization: Bearer YOUR_FPL_SYNC_SECRET
+Content-Type: application/json
+
+{"manager_id": 123456}
+```
+
+`manager_id` is the public FPL Team ID, not a login credential. A successful response includes a sync run ID, record counts and any partial-ingestion warnings.
+
+## Local development
+
+Requires Node.js 22+ and the Vercel CLI.
+
+```bash
+npm install
+npm run typecheck
+npm run dev
+```
+
 ## Agreed MCP tool interface
 
 The MCP exposes exactly these 25 tools:
@@ -32,65 +76,22 @@ The MCP exposes exactly these 25 tools:
 24. `predict_player_points`
 25. `analyse_rank_strategy`
 
-No unrelated starter tools are part of the interface.
-
-## Implementation status
-
-The MCP interface is registered. The first implementation pass currently provides live official-FPL-backed functionality for player analysis, player comparison, recent form, FPL availability fields, set-piece ordering fields, team summaries, fixture runs, blank/double-gameweek inspection, disciplinary data, differential discovery, transfer-target discovery, selling-price calculation and a clearly labelled basic points-per-game baseline.
-
-The remaining tools are registered but intentionally return an explicit `module_not_implemented` status until their required data sources, analytical logic and validation are built. In particular, opponent-specific history, tactical-role changes, price predictions, transfer/squad optimisation, XI/captain/chip decisions, community consensus and rank strategy must not be presented as complete before their evidence and calculations exist.
+Not all 25 analytical modules are fully implemented. The ingestion engine is a separate prerequisite and does not imply the decision models are complete.
 
 ## Data and evidence principles
 
 - Official FPL API is the initial live data source.
-- Every result includes a retrieval timestamp and source context.
+- Results and sync runs carry retrieval timestamps.
+- Historical picks may be unavailable for some gameweeks; partial syncs report these gaps rather than inventing lineups.
+- Transfers involving a player no longer present in the current bootstrap may be skipped from the relational transfer table and reported as warnings.
 - FPL availability fields can lag press conferences; late team news needs corroboration.
-- Community claims must eventually include source links, timestamps and confidence.
 - Predictions must expose their method, assumptions and uncertainty.
 - No invented injury, tactical, price or community information.
 
-## Architecture
+## Security
 
-- Runtime: TypeScript / Node.js
-- Hosting: Vercel Functions
-- MCP transport: Streamable HTTP via `mcp-handler`
-- Initial data source: Official Fantasy Premier League API
-- Planned persistence: dedicated `fpl_cortex` schema inside the existing GeoLens Supabase project
-
-FPL Cortex and GeoLens will use separate database schemas and separate Vercel environment configuration. The initial MCP does not modify GeoLens tables.
-
-## Local development
-
-Requires Node.js 22+ and the Vercel CLI.
-
-```bash
-npm install
-npm run typecheck
-npm run dev
-```
-
-MCP endpoint: `http://localhost:3000/api/mcp`
-
-## Deployment
-
-The Vercel project is connected to this repository. After a successful deployment, the MCP endpoint is:
-
-```
-https://YOUR-VERCEL-DOMAIN/api/mcp
-```
-
-## Privacy and security
-
-- Manager squad tools will use public FPL Team IDs; no FPL account password is required.
-- Never commit Supabase service-role keys, database passwords or private credentials.
-- Supabase authentication, row-level security and per-user data ownership must be implemented before public multi-user release.
-
-## Roadmap
-
-1. Validate the 25-tool MCP endpoint and deployment.
-2. Complete each registered tool with documented data sources and tests.
-3. Add isolated Supabase persistence and migrations.
-4. Add injury/news, set-piece and tactical-role intelligence with freshness and source attribution.
-5. Build expected-points, price-change and transfer models; backtest against historical outcomes.
-6. Add decision optimisation for transfers, XI, captaincy, hits, chips and rank strategy.
-7. Add multi-user authentication, per-user FPL Team IDs, quotas and monitoring.
+- Manager squad access uses public FPL Team IDs; no FPL account password is required.
+- Keep the Supabase service-role key and FPL sync secret server-side.
+- The sync endpoint rejects requests without the bearer secret.
+- RLS is enabled on FPL Cortex tables; the backend service role performs ingestion.
+- Before public multi-user release, implement Supabase Auth ownership policies and user-level authorisation for manager records.
