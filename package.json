@@ -1,22 +1,22 @@
 {
   "name": "sheddykid-fpl-cortex",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
-  "engines": {
-    "node": ">=22"
-  },
+  "engines": { "node": ">=22" },
   "scripts": {
     "dev": "vercel dev",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "@modelcontextprotocol/server": "^2.0.0",
+    "@supabase/supabase-js": "^2.90.0",
     "mcp-handler": "^2.0.0",
     "zod": "^4.0.0"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
+    "@vercel/node": "^5.5.0",
     "typescript": "^5.7.0"
   }
 }
