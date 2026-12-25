@@ -44,6 +44,7 @@ type Player = {
 };
 type Bootstrap = { events:any[]; teams:any[]; elements:Player[]; element_types:any[] };
 const pos = (id:number) => ["","Goalkeeper","Defender","Midfielder","Forward"][id] ?? "Unknown";
+const positionMap: Record<string, number> = { goalkeeper: 1, defender: 2, midfielder: 3, forward: 4 };
 const num = (v:unknown) => Number(v ?? 0);
 async function base() { return get<Bootstrap>("bootstrap-static/"); }
 async function player(id:number) {
@@ -122,7 +123,7 @@ async function execute(name:string,a:any) {
     }
     case "compare_players": {
       if(!a.player_ids || a.player_ids.length<2) throw new Error("Supply at least two player_ids.");
-      return {players:a.player_ids.map((id:number)=>playerCard(find(id),b)).sort((x,y)=>y.points_per_game-x.points_per_game),comparison_note:"Sorted by season points per game; this is descriptive, not a projection."};
+      return {players:a.player_ids.map((id:number)=>playerCard(find(id),b)).sort((x:any,y:any)=>y.points_per_game-x.points_per_game),comparison_note:"Sorted by season points per game; this is descriptive, not a projection."};
     }
     case "get_player_form": {
       if(!a.player_id) throw new Error("player_id is required");
@@ -160,7 +161,7 @@ async function execute(name:string,a:any) {
       return {teams:ids.map((id:number)=>({team:b.teams.find(t=>t.id===id),fixtures:fs.filter(f=>(f.team_h===id||f.team_a===id)&&f.event>=((b.events.find(e=>e.is_current)?.id??1))).slice(0, name==="get_fixture_runs"?6:3).map(f=>({...f,opponent:b.teams.find(t=>t.id===(f.team_h===id?f.team_a:f.team_h))?.name,home:f.team_h===id}))}))};
     }
     case "get_differentials": {
-      return {players:all.filter(p=>(!a.position||p.element_type==={goalkeeper:1,defender:2,midfielder:3,forward:4}[a.position])&&num(p.selected_by_percent)<=10&&p.minutes>=180).sort((x,y)=>y.total_points-x.total_points).slice(0,a.limit??15).map(p=>playerCard(p,b)),ownership_threshold_pct:10};
+      return {players:all.filter(p=>(!a.position||p.element_type===positionMap[a.position])&&num(p.selected_by_percent)<=10&&p.minutes>=180).sort((x,y)=>y.total_points-x.total_points).slice(0,a.limit??15).map(p=>playerCard(p,b)),ownership_threshold_pct:10};
     }
     case "find_transfer_targets": {
       const source=a.player_id?find(a.player_id):null;
