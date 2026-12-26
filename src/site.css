@@ -751,6 +751,10 @@ a {
   color: #c43d3d;
 }
 
+.rank-trend-level {
+  color: #858982;
+}
+
 .transfer-result {
   display: grid;
   gap: 8px;
@@ -1465,6 +1469,10 @@ td:first-child {
 
 [data-theme="light"] .rank-trend-negative {
   color: #c43d3d;
+}
+
+[data-theme="light"] .rank-trend-level {
+  color: #858982;
 }
 
 [data-theme="light"] .setup-error {

@@ -1859,7 +1859,7 @@ function startApp(root: HTMLDivElement) {
       rankTrend.replaceChildren();
       rankTrend.removeAttribute("aria-label");
       rankTrend.removeAttribute("title");
-      const drawArrow = (direction: "up" | "down", label: string) => {
+      const drawArrow = (direction: "up" | "down" | "level", label: string) => {
         const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
         svg.setAttribute("viewBox", "0 0 24 24");
         svg.setAttribute("width", "17");
@@ -1870,7 +1870,11 @@ function startApp(root: HTMLDivElement) {
         svg.setAttribute("stroke-linecap", "round");
         svg.setAttribute("stroke-linejoin", "round");
         const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
-        path.setAttribute("d", direction === "up" ? "M12 19V5M5 12l7-7 7 7" : "M12 5v14M19 12l-7 7-7-7");
+        path.setAttribute("d", direction === "up"
+          ? "M12 19V5M5 12l7-7 7 7"
+          : direction === "down"
+            ? "M12 5v14M19 12l-7 7-7-7"
+            : "M5 12h14M12 5l7 7-7 7");
         svg.append(path);
         rankTrend.append(svg);
         rankTrend.setAttribute("role", "img");
@@ -1886,10 +1890,12 @@ function startApp(root: HTMLDivElement) {
           drawArrow("down", "Overall rank worsened versus the previous completed gameweek");
           rankTrend.classList.add("rank-trend-negative");
         } else {
-          rankTrend.hidden = true;
+          drawArrow("level", "Overall rank is unchanged from the previous completed gameweek");
+          rankTrend.classList.add("rank-trend-level");
         }
       } else {
-        rankTrend.hidden = true;
+        drawArrow("level", "Overall rank comparison is pending");
+        rankTrend.classList.add("rank-trend-level");
       }
     }
     setText("stat-value", latest?.team_value_m === null || latest?.team_value_m === undefined ? "—" : `£${latest.team_value_m.toFixed(1)}m`);
