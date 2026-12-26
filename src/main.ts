@@ -167,6 +167,20 @@ const gameweekPlanSchema = z.object({
     }).passthrough()),
     policy: z.string()
   }).passthrough(),
+  differential_recommendations: z.array(z.object({
+    outgoing: plannedPlayerSchema,
+    incoming: plannedPlayerSchema,
+    ownership_pct: z.number(),
+    price_m: z.number(),
+    score_gain: z.number(),
+    target_fixtures: z.array(z.object({
+      gameweek: z.number().int(),
+      opponent: z.string(),
+      home: z.boolean(),
+      difficulty: z.number()
+    }).passthrough()),
+    reason: z.string()
+  }).passthrough()),
   all_target_fixtures: z.array(z.object({
     gameweek: z.number().int(),
     home_team: z.string(),
@@ -787,6 +801,10 @@ function startApp(root: HTMLDivElement) {
                     <div class="card-heading"><div><p class="eyebrow">TRANSFER IDEAS</p><h3>Affordable one-transfer options</h3></div></div>
                     <div class="table-wrap"><table><thead><tr><th>Out</th><th>In</th><th>Sell price</th><th>Score gain</th><th>Next fixture</th></tr></thead><tbody id="planner-transfer-body"></tbody></table></div>
                   </section>
+                  <section class="content-card page-card">
+                    <div class="card-heading"><div><p class="eyebrow">TEAM DIFFERENTIALS</p><h3>Recommended differentials for your squad</h3><p class="muted">Lower-owned alternatives that are affordable, available and score better than the player they could replace.</p></div></div>
+                    <div class="table-wrap"><table><thead><tr><th>Replace</th><th>Differential</th><th>Ownership</th><th>Price</th><th>Score edge</th><th>Next fixture</th></tr></thead><tbody id="planner-differentials-body"></tbody></table></div>
+                  </section>
                   <details class="content-card evidence-card">
                     <summary>Evidence coverage and limitations</summary>
                     <div id="evidence-coverage" class="coverage-grid"></div>
@@ -1385,6 +1403,7 @@ function startApp(root: HTMLDivElement) {
     renderPlannedPlayers("bench-body", plan.bench, true);
     renderTransferRows("planner-transfer-body", plan);
     renderTransferRows("transfers-body", plan);
+    renderDifferentialRecommendations(plan);
     renderTargetFixtures(plan);
     renderRankAndChips(plan);
     renderInjuryWatch(plan);
@@ -1446,6 +1465,27 @@ function startApp(root: HTMLDivElement) {
     }
     if (!plan.transfers.suggestions.length) {
       appendEmptyRow(body, "No affordable one-transfer upgrade improves the current gameweek score.", bodyId === "transfers-body" ? 6 : 5);
+    }
+  };
+
+  const renderDifferentialRecommendations = (plan: GameweekPlan) => {
+    const body = document.getElementById("planner-differentials-body");
+    if (!(body instanceof HTMLTableSectionElement)) return;
+    body.replaceChildren();
+    for (const recommendation of plan.differential_recommendations) {
+      const row = document.createElement("tr");
+      appendCell(row, `${recommendation.outgoing.player.name} · ${recommendation.outgoing.player.team}`);
+      appendCell(row, `${recommendation.incoming.player.name} · ${recommendation.incoming.player.team}`);
+      appendCell(row, `${recommendation.ownership_pct.toFixed(1)}%`);
+      appendCell(row, `£${recommendation.price_m.toFixed(1)}m`);
+      appendCell(row, `+${recommendation.score_gain.toFixed(1)}`);
+      const fixture = recommendation.target_fixtures[0];
+      appendCell(row, fixture ? `${fixture.opponent} · ${fixture.home ? "H" : "A"}` : "Blank");
+      row.title = recommendation.reason;
+      body.append(row);
+    }
+    if (!plan.differential_recommendations.length) {
+      appendEmptyRow(body, "No affordable, available low-ownership upgrade is currently ahead of a player in your squad.", 6);
     }
   };
 

@@ -653,6 +653,38 @@ async function execute(name:string,a:any,userId?:string) {
             recommendations.findIndex(candidate => candidate.incoming.id === recommendation.incoming.id) === index
           ).slice(0, 5)
         : [];
+      const differentialRecommendations = Number.isFinite(plannerBankTenths)
+        ? result.picks.flatMap((pick: any) => {
+          const outgoing = find(pick.element);
+          const sellingTenths = Number(pick.selling_price
+            ?? sellingPriceTenths(Number(pick.purchase_price ?? outgoing.now_cost), outgoing.now_cost));
+          const budgetTenths = sellingTenths + plannerBankTenths;
+          const target = all
+            .filter(player => !selectedIds.has(player.id)
+              && player.element_type === outgoing.element_type
+              && player.now_cost <= budgetTenths
+              && num(player.selected_by_percent) <= 10
+              && player.minutes >= 180
+              && availabilityProbability(player) > 0
+              && scoreFor(player) > scoreFor(outgoing))
+            .sort((left, right) => scoreFor(right) - scoreFor(left)
+              || num(left.selected_by_percent) - num(right.selected_by_percent))[0];
+          if (!target) return [];
+          const scoreGain = Math.round((scoreFor(target) - scoreFor(outgoing)) * 10) / 10;
+          return [{
+            outgoing: describe(outgoing),
+            incoming: describe(target),
+            ownership_pct: num(target.selected_by_percent),
+            price_m: target.now_cost / 10,
+            score_gain: scoreGain,
+            target_fixtures: fixturesForTeam(target.team, event),
+            reason: `${target.web_name} is at ${num(target.selected_by_percent).toFixed(1)}% ownership, has ${Math.round(availabilityProbability(target) * 100)}% availability and ranks ${scoreGain.toFixed(1)} points above ${outgoing.web_name} in this planner's relative score.`
+          }];
+        }).sort((left: any, right: any) => right.score_gain - left.score_gain)
+          .filter((recommendation: any, index: number, recommendations: any[]) =>
+            recommendations.findIndex(candidate => candidate.incoming.player.id === recommendation.incoming.player.id) === index
+          ).slice(0, 8)
+        : [];
       const futureGameweeks = b.events
         .filter(gameweek => gameweek.id >= event && !gameweek.finished)
         .slice(0, 3)
@@ -786,6 +818,7 @@ async function execute(name:string,a:any,userId?:string) {
           suggestions: transferSuggestions,
           policy: "One-transfer alternatives only. The plan does not assume a free transfer count or recommend taking a points hit."
         },
+        differential_recommendations: differentialRecommendations,
         all_target_fixtures: targetFixtures.map(fixture => ({
           gameweek: fixture.event,
           home_team: b.teams.find(team => team.id === fixture.team_h)?.name ?? "Unknown",
