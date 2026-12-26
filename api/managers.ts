@@ -1,4 +1,4 @@
-import type { VercelRequest, VercelResponse } from "@vercel/node";
+import type { VercelRequest, VercelResponse } from "../src/vercel-types.js";
 import { metric } from "@vercel/functions";
 import { authenticateBearer, SupabaseAuthServiceError } from "../src/fpl/auth.js";
 import { checked, getDb, SupabaseConfigurationError } from "../src/fpl/db.js";

@@ -1,8 +1,9 @@
-import type { VercelRequest, VercelResponse } from "@vercel/node";
+import type { VercelRequest, VercelResponse } from "../src/vercel-types.js";
 import { metric } from "@vercel/functions";
+import { getDb, checked } from "../src/fpl/db.js";
 import { syncManager } from "../src/fpl/sync.js";
 
-export const config = { maxDuration: 60 };
+export const config = { maxDuration: 300 };
 
 async function run(managerId: number, res: VercelResponse) {
   try {
@@ -14,6 +15,32 @@ async function run(managerId: number, res: VercelResponse) {
       error: error instanceof Error ? error.message : "FPL sync failed."
     });
   }
+}
+
+async function runAllLinkedManagers(res: VercelResponse) {
+  const managers = await checked<Array<{ fpl_manager_id: number }>>(
+    getDb().from("managers").select("fpl_manager_id").not("owner_user_id", "is", null)
+      .order("created_at", { ascending: true })
+  );
+  const results: Array<Record<string, unknown>> = [];
+  for (const manager of managers) {
+    try {
+      results.push({ ok: true, ...(await syncManager(Number(manager.fpl_manager_id))) });
+    } catch (error) {
+      results.push({
+        ok: false,
+        manager_id: Number(manager.fpl_manager_id),
+        error: error instanceof Error ? error.message : "FPL sync failed."
+      });
+    }
+  }
+  return res.status(200).json({
+    ok: results.every(result => result.ok),
+    managers_found: managers.length,
+    managers_succeeded: results.filter(result => result.ok).length,
+    managers_failed: results.filter(result => !result.ok).length,
+    results
+  });
 }
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
@@ -35,14 +62,10 @@ async function handleRequest(req: VercelRequest, res: VercelResponse) {
   // Vercel Cron invokes this GET route with the configured CRON_SECRET.
   if (req.method === "GET") {
     const cronSecret = process.env.CRON_SECRET;
-    const managerId = Number(process.env.FPL_MANAGER_ID);
     if (!cronSecret || authorization !== `Bearer ${cronSecret}`) {
       return res.status(401).json({ error: "Unauthorized cron request." });
     }
-    if (!Number.isSafeInteger(managerId) || managerId <= 0) {
-      return res.status(503).json({ error: "FPL_MANAGER_ID is not configured." });
-    }
-    return run(managerId, res);
+    return runAllLinkedManagers(res);
   }
 
   if (req.method !== "POST") {

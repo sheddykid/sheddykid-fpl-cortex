@@ -8,6 +8,7 @@ import { selectLinkedManager } from "../src/fpl/ownership.js";
 import { fplGet as get } from "../src/fpl/api.js";
 import { loadPicksWithFallback } from "../src/fpl/picks.js";
 import { gameweekScoreWeights, scoreGameweekPlayers } from "../src/fpl/recommendations.js";
+import { fetchCommunityEvidence } from "../src/fpl/community.js";
 
 const output = (data: unknown, source = "Official Fantasy Premier League API") => ({
   content: [{ type: "text" as const, text: JSON.stringify({
@@ -143,7 +144,7 @@ const definitions: Array<{name:string; title:string; description:string}> = [
   {name:"evaluate_transfer_hit",title:"Transfer hit evaluation",description:"Estimate whether a points hit is justified over a stated horizon. Supply transfer_out_id, transfer_in_id and optional hit_cost."},
   {name:"analyse_chip_strategy",title:"Chip strategy",description:"Evaluate Wildcard, Free Hit, Bench Boost and Triple Captain timing against fixtures and squad state. Supply team_id and optional chip."},
   {name:"get_blank_double_gameweeks",title:"Blank and double gameweeks",description:"Identify blank and double gameweeks from the official fixture calendar."},
-  {name:"get_fpl_community_consensus",title:"FPL community consensus",description:"Summarise FPL analyst opinions from connected/public X and Reddit sources with citations and timestamps. External social-source ingestion is not yet configured."},
+  {name:"get_fpl_community_consensus",title:"FPL community evidence",description:"Return recent source-backed FPL community opinions from configured public RSS feeds with citations and timestamps. Supply query to focus the evidence."},
   {name:"get_differentials",title:"Differentials",description:"Find low-ownership players with useful minutes, underlying statistics and fixtures. Optional position and limit."},
   {name:"predict_player_points",title:"Player points prediction",description:"Estimate expected FPL points with explicit assumptions and uncertainty. Supply player_id and optional gameweeks."},
   {name:"analyse_rank_strategy",title:"Rank strategy",description:"Assess risk, ownership and differential strategy for a public FPL manager entry. Supply team_id."},
@@ -1015,11 +1016,7 @@ async function execute(name:string,a:any,userId?:string) {
       return {player:p.web_name,current_price_m:p.now_cost/10,purchase_price_m:purchase/10,selling_price_tenths:sellingPrice,selling_price_m:sellingPrice/10,rule:"A price rise is shared 50/50 and rounded down to £0.1m; a price fall is borne in full."};
     }
     case "get_fpl_community_consensus":
-      return {
-        status: "unavailable",
-        tool: name,
-        reason: "External community-source ingestion and citation storage are not configured; no consensus is generated."
-      };
+      return fetchCommunityEvidence(a.query, Math.min(a.limit ?? 10, 20));
     default:
       throw new Error(`No implementation is registered for MCP tool "${name}".`);
   }
@@ -1048,9 +1045,10 @@ async function authenticatedHandler(request: Request): Promise<Response> {
     const identity = await authenticateBearer(request.headers.get("authorization"));
     if (!identity) {
       outcome = "unauthorized";
+      const origin = new URL(request.url).origin;
       return Response.json({ error: "A valid Supabase Auth bearer token is required." }, {
         status: 401,
-        headers: { "WWW-Authenticate": "Bearer" }
+        headers: { "WWW-Authenticate": `Bearer resource_metadata="${origin}/.well-known/oauth-protected-resource", scope="fpl.read"` }
       });
     }
     request.auth = {

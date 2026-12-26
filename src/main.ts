@@ -275,7 +275,59 @@ const pageNavigation: Array<{ id: PageId; label: string; section: string }> = [
   { id: "form", label: "Player form", section: "Analysis" }
 ];
 
-if (supabaseUrl && supabasePublishableKey) startApp(app);
+if (supabaseUrl && supabasePublishableKey && location.pathname === "/oauth/consent") {
+  void startOAuthConsent(app, supabaseUrl, supabasePublishableKey);
+} else if (supabaseUrl && supabasePublishableKey) startApp(app);
+
+async function startOAuthConsent(root: HTMLDivElement, url: string, key: string) {
+  const supabase = createClient(url, key, { auth: { flowType: "pkce", persistSession: true, detectSessionInUrl: true } });
+  const authorizationId = new URLSearchParams(location.search).get("authorization_id");
+  if (!authorizationId) {
+    root.innerHTML = `<main class="setup-error"><h1>OAuth request is incomplete</h1><p>Return to your MCP client and try connecting again.</p></main>`;
+    return;
+  }
+  const oauth = (supabase.auth as typeof supabase.auth & { oauth: {
+    getAuthorizationDetails(id: string): Promise<{ data: any; error: any }>;
+    approveAuthorization(id: string): Promise<{ data: { redirect_url: string } | null; error: any }>;
+    denyAuthorization(id: string): Promise<{ data: { redirect_url: string } | null; error: any }>;
+  } }).oauth;
+  const render = (message = "") => {
+    root.innerHTML = `<main class="setup-error"><p class="eyebrow">FPL CORTEX · MCP ACCESS</p><h1>Connect an AI client</h1><p id="oauth-message">${message || "Sign in to review the access request."}</p><div id="oauth-content"></div></main>`;
+  };
+  const loadRequest = async () => {
+    const { data, error } = await oauth.getAuthorizationDetails(authorizationId);
+    if (error || !data) { render(error?.message ?? "This OAuth request has expired."); return; }
+    const details = data as any;
+    const scope = String(details.scope ?? "").trim();
+    const content = document.getElementById("oauth-content");
+    if (!content) return;
+    content.innerHTML = `<p><strong>${String(details.client_name ?? details.client_id ?? "The MCP client")}</strong> is requesting access to your FPL Cortex account.</p><p>Requested scopes: ${scope || "account access"}</p><div class="account-tools"><button id="oauth-approve" class="button button-primary">Approve</button><button id="oauth-deny" class="button">Deny</button></div>`;
+    document.getElementById("oauth-approve")?.addEventListener("click", async () => {
+      const result = await oauth.approveAuthorization(authorizationId);
+      if (result.error || !result.data?.redirect_url) { render(result.error?.message ?? "Approval failed."); return; }
+      location.href = result.data.redirect_url;
+    });
+    document.getElementById("oauth-deny")?.addEventListener("click", async () => {
+      const result = await oauth.denyAuthorization(authorizationId);
+      if (result.error || !result.data?.redirect_url) { render(result.error?.message ?? "Denial failed."); return; }
+      location.href = result.data.redirect_url;
+    });
+  };
+  const { data } = await supabase.auth.getSession();
+  if (data.session) { render(); await loadRequest(); return; }
+  render();
+  const content = document.getElementById("oauth-content");
+  if (!content) return;
+  content.innerHTML = `<form id="oauth-login" class="form-stack"><label for="oauth-email">Email</label><input id="oauth-email" type="email" required autocomplete="email"><label for="oauth-password">Password</label><input id="oauth-password" type="password" required autocomplete="current-password"><button class="button button-primary" type="submit">Sign in to continue</button></form>`;
+  document.getElementById("oauth-login")?.addEventListener("submit", async event => {
+    event.preventDefault();
+    const email = (document.getElementById("oauth-email") as HTMLInputElement).value;
+    const password = (document.getElementById("oauth-password") as HTMLInputElement).value;
+    const result = await supabase.auth.signInWithPassword({ email, password });
+    if (result.error) { render(result.error.message); return; }
+    render(); await loadRequest();
+  });
+}
 
 function startApp(root: HTMLDivElement) {
   const supabase = createClient(supabaseUrl, supabasePublishableKey, {

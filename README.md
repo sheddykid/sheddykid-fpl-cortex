@@ -21,7 +21,7 @@ Set these server-side environment variables for Production and Preview as approp
 - `SUPABASE_SERVICE_ROLE_KEY`: Supabase service-role key. Keep this secret; never use a `NEXT_PUBLIC_` prefix.
 - `FPL_SYNC_SECRET`: long random bearer secret used to protect the sync endpoint.
 - `FPL_SEASON_CODE`: optional season override, e.g. `2026/27`. If omitted, the server infers the season from the date.
-- `FPL_MANAGER_ID`: public FPL Team ID used by the scheduled sync.
+- `FPL_MANAGER_ID`: legacy fallback for manual operations; scheduled sync discovers every manager linked to a Supabase user.
 - `CRON_SECRET`: long random secret used to authenticate Vercel Cron requests. Configure this as a Vercel environment variable.
 
 The browser site also needs these Vite build variables in its Vercel environments:
@@ -45,7 +45,7 @@ Content-Type: application/json
 
 `manager_id` is the public FPL Team ID, not a login credential. A successful response includes a sync run ID, record counts and any partial-ingestion warnings. Historical deadline snapshots are only imported once; the current gameweek receives a fresh live snapshot on each run.
 
-A Vercel Cron job is configured in `vercel.json` to run once daily at 05:00 UTC. It calls the same endpoint using an authenticated GET request and the `FPL_MANAGER_ID` environment variable. Change the schedule in `vercel.json` if a different capture time is needed.
+A Vercel Cron job is configured in `vercel.json` to run once daily at 05:00 UTC. It calls the same endpoint using an authenticated GET request and syncs every manager with a non-null `owner_user_id`, one manager at a time. Failed managers are reported individually. Change the schedule in `vercel.json` if a different capture time is needed.
 
 ## Supabase Auth and manager ownership
 
@@ -77,9 +77,9 @@ The route validates the token, syncs the FPL data, and atomically assigns the ma
 
 This association is **not proof of FPL account ownership**: FPL Team IDs and the data returned by the public FPL API are public. Users can associate a public Team ID with their account, but this service does not verify the FPL account holder. Do not treat the association as an identity or privacy boundary for data FPL itself makes public.
 
-The MCP endpoint accepts Supabase bearer tokens directly; it does not implement MCP OAuth. MCP clients other than the web site must obtain and refresh their Supabase Auth access tokens themselves and attach the current token to each request. Keep tokens private.
+The MCP endpoint accepts Supabase bearer tokens directly. It also advertises Supabase Auth as its OAuth authorization server through `/.well-known/oauth-protected-resource` and provides an `/oauth/consent` approval screen. Enable **Authentication → OAuth Server** in Supabase, set the authorization path to `/oauth/consent`, and optionally enable dynamic client registration. Supabase then handles PKCE, authorization codes, access-token issuance and refresh-token rotation. Set `MCP_RESOURCE_URL` in Vercel to the public `/api/mcp` URL when the deployment is behind a proxy.
 
-The daily cron remains a single-manager sync driven by `FPL_MANAGER_ID`; linked users are synced when they link their team, but multi-user scheduled refresh is not yet implemented. The current Vercel project has the server-side configuration required for this single-manager cron.
+The daily cron discovers all linked managers server-side; `FPL_MANAGER_ID` is no longer required for scheduled refresh. Linking a team still performs an immediate sync for that account.
 
 ## Local development
 
@@ -147,5 +147,5 @@ The gameweek plan scores the full player pool using season output (35%), recent 
 - RLS is enabled on FPL Cortex tables, and `anon`/`authenticated` have no table grants. The backend service role performs ingestion and all owner-scoped queries.
 - `fpl_cortex.claim_manager` is executable only by `service_role`; its conditional upsert prevents a linked manager from being reassigned to another user.
 - Keep `SUPABASE_SERVICE_ROLE_KEY` as a server-side Vercel Secret; never paste it into chat or commit it.
-- The single-manager daily cron requires `FPL_MANAGER_ID`. Multi-user scheduled refresh is not implemented.
+- The daily cron discovers and refreshes every manager linked to a Supabase user; `FPL_MANAGER_ID` is not required for scheduled refresh.
 - All schema changes are confined to `fpl_cortex`; Geolens tables and shared Auth settings are unchanged.
