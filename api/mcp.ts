@@ -154,6 +154,11 @@ const definitions: Array<{name:string; title:string; description:string}> = [
 export const config = { maxDuration: 60 };
 
 async function getMyTeam(userId: string, fplManagerId?: number) {
+  const bootstrap = await base();
+  const currentGameweek = bootstrap.events.find(event => event.is_current)?.id
+    ?? bootstrap.events.find(event => event.is_next)?.id
+    ?? bootstrap.events.find(event => !event.finished)?.id
+    ?? null;
   const db = getDb();
   const managers = await checked<any[]>(
     db.from("managers").select("id,fpl_manager_id,display_name,created_at")
@@ -224,6 +229,7 @@ async function getMyTeam(userId: string, fplManagerId?: number) {
   return {
     manager,
     season_id: managerSeason.season_id,
+    current_gameweek: currentGameweek,
     last_synced_at: managerSeason.last_synced_at,
     latest_snapshot: snapshot ? {
       gameweek: snapshot.gameweek,
@@ -355,7 +361,7 @@ async function execute(name:string,a:any,userId?:string) {
       };
     }
     case "get_injury_report": {
-      const ps=a.player_id?[find(a.player_id)]:all.filter(p=>!a.team_id||p.team===a.team_id).filter(p=>p.status!=="a"||p.news);
+      const ps=a.player_id?[find(a.player_id)]:all.filter(p=>p.team > 0 && b.teams.some(team => team.id === p.team)).filter(p=>!a.team_id||p.team===a.team_id).filter(p=>p.status!=="a"||p.news);
       return {players:ps.map(p=>({name:p.web_name,team:b.teams.find(t=>t.id===p.team)?.name,status:p.status,chance_of_playing_next_round:p.chance_of_playing_next_round,news:p.news})),caveat:"FPL availability fields may lag press conferences; verify late team news."};
     }
     case "get_set_piece_takers": {
@@ -665,10 +671,10 @@ async function execute(name:string,a:any,userId?:string) {
           ...fixture
         }));
       });
-      const injuryWatch = players.filter(player => player.status !== "a"
+      const injuryWatch = players.filter(player => player.team > 0 && b.teams.some(team => team.id === player.team) && (player.status !== "a"
         || (player.chance_of_playing_next_round !== null
           && player.chance_of_playing_next_round < 100)
-        || Boolean(player.news)).map(player => ({
+        || Boolean(player.news))).map(player => ({
         player: playerCard(player, b),
         status: player.status,
         chance_of_playing_next_round: player.chance_of_playing_next_round,

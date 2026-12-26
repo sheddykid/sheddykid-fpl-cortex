@@ -51,6 +51,7 @@ const managersResponseSchema = z.object({
 const teamResponseSchema = z.object({
   manager: linkedManagerSchema,
   season_id: z.number().int(),
+  current_gameweek: z.number().int().nullable(),
   last_synced_at: z.string().nullable(),
   latest_snapshot: z.object({
     gameweek: z.number().int(),
@@ -370,6 +371,10 @@ function startApp(root: HTMLDivElement) {
   let managers: LinkedManager[] = [];
   let selectedManagerId: number | null = null;
   let currentTeam: TeamData | null = null;
+  let selectedTransferOutId: number | null = null;
+  let transferLabCandidates: PlayerDirectory["players"] = [];
+  let autoSyncTimer: number | null = null;
+  let autoSyncInFlight = false;
   let teamRequestVersion = 0;
   let pageRequestVersion = 0;
   let gameweekPlan: GameweekPlan | null = null;
@@ -721,7 +726,7 @@ function startApp(root: HTMLDivElement) {
                     <p id="manager-notice" class="notice" role="status" aria-live="polite"></p>
                   </section>
                   <div class="stat-grid">
-                    <article class="stat-card"><span class="stat-label">Latest gameweek</span><strong id="stat-points">—</strong><span id="stat-gameweek" class="stat-footnote">Points</span></article>
+                    <article class="stat-card"><span class="stat-label">Present gameweek</span><strong id="stat-points">—</strong><span id="stat-gameweek" class="stat-footnote">Current FPL gameweek</span></article>
                     <article class="stat-card"><span class="stat-label">Overall points</span><strong id="stat-overall-points">—</strong><span class="stat-footnote">Season total</span></article>
                     <article class="stat-card"><span class="stat-label">Overall rank</span><strong id="stat-rank">—</strong><span id="stat-rank-trend" class="stat-footnote">Previous gameweek comparison</span></article>
                     <article class="stat-card"><span class="stat-label">Team value</span><strong id="stat-value">—</strong><span id="stat-bank" class="stat-footnote">Bank —</span></article>
@@ -809,15 +814,24 @@ function startApp(root: HTMLDivElement) {
 
                 <section id="page-view-transfer-lab" class="page-view" hidden>
                   <section class="content-card">
-                    <div class="card-heading"><div><p class="eyebrow">SAFE TRANSFER TESTING</p><h3>Compare before you commit</h3></div></div>
-                    <p class="muted">Choose a player from your squad, choose a same-position replacement, and review the estimated effect before opening FPL to make the real move.</p>
-                    <form id="transfer-lab-form" class="filter-form">
-                      <label>Transfer out<select id="transfer-lab-out" required><option value="">Choose a squad player</option></select></label>
-                      <label>Transfer in<select id="transfer-lab-in" required><option value="">Choose a replacement</option></select></label>
-                      <label>Bank (£m)<input id="transfer-lab-bank" type="number" min="0" max="30" step="0.1" placeholder="Optional" /></label>
-                      <button class="button button-primary" type="submit">Test transfer</button>
-                    </form>
-                    <div id="transfer-lab-result" class="transfer-result" role="status" aria-live="polite"></div>
+                    <div class="card-heading"><div><p class="eyebrow">SAFE TRANSFER TESTING</p><h3>Build your transfer on the pitch</h3></div></div>
+                    <p class="muted">Click a player on your squad pitch, choose a same-position replacement, and compare the move before opening FPL.</p>
+                    <div class="transfer-lab-layout">
+                      <div id="transfer-pitch" class="transfer-pitch" aria-label="Your FPL squad pitch"></div>
+                      <aside class="transfer-lab-controls">
+                        <p class="eyebrow">SELECTED PLAYER</p>
+                        <h3 id="transfer-lab-selected">Choose a player</h3>
+                        <p id="transfer-lab-selected-meta" class="muted">Click any squad player to start.</p>
+                        <form id="transfer-lab-form" class="form-stack">
+                          <label for="transfer-lab-in">Replace with</label>
+                          <select id="transfer-lab-in" required disabled><option value="">Choose a same-position player</option></select>
+                          <label for="transfer-lab-bank">Bank (£m)</label>
+                          <input id="transfer-lab-bank" type="number" min="0" max="30" step="0.1" placeholder="Optional" />
+                          <button class="button button-primary" type="submit">Test transfer</button>
+                        </form>
+                        <div id="transfer-lab-result" class="transfer-result" role="status" aria-live="polite"></div>
+                      </aside>
+                    </div>
                   </section>
                 </section>
 
@@ -990,6 +1004,33 @@ function startApp(root: HTMLDivElement) {
       event.preventDefault();
       void testTransfer();
     });
+    document.getElementById("transfer-pitch")?.addEventListener("click", event => {
+      const target = event.target;
+      if (!(target instanceof HTMLElement)) return;
+      const playerButton = target.closest<HTMLButtonElement>("[data-transfer-out-id]");
+      if (!playerButton) return;
+      const playerId = Number(playerButton.dataset.transferOutId);
+      if (Number.isSafeInteger(playerId)) selectTransferOut(playerId);
+    });
+    if (autoSyncTimer === null) {
+      autoSyncTimer = window.setInterval(async () => {
+        if (!session || selectedManagerId === null || document.hidden || autoSyncInFlight) return;
+        autoSyncInFlight = true;
+        try {
+          await fetchApi("/api/managers", {
+            method: "POST",
+            body: JSON.stringify({ manager_id: selectedManagerId, sync: true })
+          });
+          gameweekPlan = null;
+          gameweekPlanPromise = null;
+          await loadSelectedManager();
+        } catch {
+          // Keep the current dashboard usable if the minute sync is temporarily unavailable.
+        } finally {
+          autoSyncInFlight = false;
+        }
+      }, 60_000);
+    }
     void refreshManagers();
     void showPage(activePage);
   };
@@ -1497,10 +1538,10 @@ function startApp(root: HTMLDivElement) {
     const cards = document.getElementById("cards-body");
     if (injuries instanceof HTMLTableSectionElement) {
       injuries.replaceChildren();
-      const flagged = squad.filter(slot => slot.player && (slot.player.status !== "a" || slot.player.chance_of_playing_next_round !== null));
+      const flagged = squad.filter(slot => slot.player?.team && (slot.player.status !== "a" || slot.player.chance_of_playing_next_round !== null));
       for (const slot of flagged) {
         const player = slot.player;
-        if (!player) continue;
+        if (!player || !player.team) continue;
         const row = document.createElement("tr");
         appendCell(row, player.web_name);
         appendCell(row, player.team?.short_name ?? "—");
@@ -1515,7 +1556,7 @@ function startApp(root: HTMLDivElement) {
       cards.replaceChildren();
       for (const slot of squad) {
         const player = slot.player;
-        if (!player) continue;
+        if (!player || !player.team) continue;
         const row = document.createElement("tr");
         appendCell(row, player.web_name);
         appendCell(row, player.team?.short_name ?? "—");
@@ -1547,40 +1588,82 @@ function startApp(root: HTMLDivElement) {
   };
 
   const loadTransferLab = async () => {
-    const outgoing = document.getElementById("transfer-lab-out");
     const incoming = document.getElementById("transfer-lab-in");
-    if (!(outgoing instanceof HTMLSelectElement) || !(incoming instanceof HTMLSelectElement)) return;
+    if (!(incoming instanceof HTMLSelectElement)) return;
     const squad = currentTeam?.latest_snapshot?.squad ?? [];
-    outgoing.replaceChildren(new Option("Choose a squad player", ""));
-    for (const slot of squad) {
-      if (!slot.player) continue;
-      outgoing.append(new Option(`${slot.player.web_name} · ${positionLabel(slot.player.element_type)}`, String(slot.player.fpl_player_id)));
-    }
-    if (incoming.options.length > 1) return;
+    renderTransferPitch(squad);
+    if (transferLabCandidates.length) return;
     setPageNotice("Loading replacement players…");
     const directory = playerDirectorySchema.safeParse(await callMcpTool("list_players", { page: 1, page_size: 100, sort_by: "points", availability_filter: "all" }));
     if (!directory.success) throw new Error("The replacement player list returned an unexpected response.");
-    incoming.replaceChildren(new Option("Choose a replacement", ""));
-    for (const player of directory.data.players) {
-      incoming.append(new Option(`${player.name} · ${player.position} · £${player.price_m.toFixed(1)}m`, String(player.id)));
-    }
+    transferLabCandidates = directory.data.players;
     setPageNotice("Transfer lab ready.", "success");
   };
 
+  const renderTransferPitch = (squad: NonNullable<TeamData["latest_snapshot"]>["squad"]) => {
+    const pitch = document.getElementById("transfer-pitch");
+    if (!(pitch instanceof HTMLDivElement)) return;
+    pitch.replaceChildren();
+    const groups: Array<[number, string]> = [[1, "Goalkeeper"], [2, "Defenders"], [3, "Midfielders"], [4, "Forwards"]];
+    for (const [position, label] of groups) {
+      const row = document.createElement("div");
+      row.className = "pitch-row";
+      const heading = document.createElement("span");
+      heading.className = "pitch-row-label";
+      heading.textContent = label;
+      row.append(heading);
+      const players = squad.filter(slot => slot.player?.element_type === position);
+      for (const slot of players) {
+        const player = slot.player;
+        if (!player) continue;
+        const card = document.createElement("button");
+        card.type = "button";
+        card.className = `pitch-player${selectedTransferOutId === player.fpl_player_id ? " pitch-player-selected" : ""}`;
+        card.dataset.transferOutId = String(player.fpl_player_id);
+        const shirt = document.createElement("span");
+        shirt.className = "pitch-shirt";
+        shirt.textContent = position === 1 ? "GK" : position === 2 ? "D" : position === 3 ? "M" : "F";
+        const name = document.createElement("strong");
+        name.textContent = player.web_name;
+        const price = document.createElement("small");
+        price.textContent = `£${player.price_m.toFixed(1)}m · ${player.team?.short_name ?? "—"}`;
+        card.append(shirt, name, price);
+        row.append(card);
+      }
+      pitch.append(row);
+    }
+  };
+
+  const selectTransferOut = (playerId: number) => {
+    const squadPlayer = currentTeam?.latest_snapshot?.squad.find(slot => slot.player?.fpl_player_id === playerId)?.player;
+    if (!squadPlayer) return;
+    selectedTransferOutId = playerId;
+    renderTransferPitch(currentTeam?.latest_snapshot?.squad ?? []);
+    setText("transfer-lab-selected", squadPlayer.web_name);
+    setText("transfer-lab-selected-meta", `${positionLabel(squadPlayer.element_type)} · ${squadPlayer.team?.short_name ?? "—"} · £${squadPlayer.price_m.toFixed(1)}m`);
+    const incoming = document.getElementById("transfer-lab-in");
+    if (!(incoming instanceof HTMLSelectElement)) return;
+    incoming.disabled = false;
+    incoming.replaceChildren(new Option("Choose a same-position player", ""));
+    const position = positionLabel(squadPlayer.element_type);
+    for (const player of transferLabCandidates.filter(candidate => candidate.position === (position === "GK" ? "Goalkeeper" : position === "DEF" ? "Defender" : position === "MID" ? "Midfielder" : "Forward") && candidate.id !== playerId)) {
+      incoming.append(new Option(`${player.name} · ${player.team} · £${player.price_m.toFixed(1)}m`, String(player.id)));
+    }
+  };
+
   const testTransfer = async () => {
-    const outgoing = document.getElementById("transfer-lab-out");
     const incoming = document.getElementById("transfer-lab-in");
     const bank = document.getElementById("transfer-lab-bank");
     const result = document.getElementById("transfer-lab-result");
-    if (!(outgoing instanceof HTMLSelectElement) || !(incoming instanceof HTMLSelectElement) || !(result instanceof HTMLDivElement)) return;
-    if (!outgoing.value || !incoming.value) {
-      result.textContent = "Choose both an outgoing and incoming player first.";
+    if (!(incoming instanceof HTMLSelectElement) || !(result instanceof HTMLDivElement)) return;
+    if (!selectedTransferOutId || !incoming.value) {
+      result.textContent = "Click a squad player on the pitch, then choose a replacement.";
       return;
     }
     result.textContent = "Testing the transfer…";
     try {
       const payload = await callMcpTool("analyse_transfer", {
-        transfer_out_id: Number(outgoing.value),
+        transfer_out_id: selectedTransferOutId,
         transfer_in_id: Number(incoming.value),
         bank_m: bank instanceof HTMLInputElement && bank.value ? Number(bank.value) : undefined
       });
@@ -1757,13 +1840,16 @@ function startApp(root: HTMLDivElement) {
   const renderTeam = (team: TeamData) => {
     currentTeam = team;
     const latest = team.latest_snapshot;
-    const lastGameweek = team.recent_gameweeks[0];
-    const previousGameweek = team.recent_gameweeks[1];
+    const currentGameweek = team.current_gameweek ?? latest?.gameweek ?? team.recent_gameweeks[0]?.gameweek ?? null;
+    const lastGameweek = team.recent_gameweeks.find(result => result.gameweek === currentGameweek) ?? team.recent_gameweeks[0];
+    const previousGameweek = currentGameweek === null
+      ? undefined
+      : team.recent_gameweeks.find(result => result.gameweek === currentGameweek - 1);
     const displayName = team.manager.display_name || `FPL team ${team.manager.fpl_manager_id}`;
     setText("season-label", `SEASON ${team.season_id}`);
     setText("team-title", displayName);
     setText("stat-points", lastGameweek ? String(lastGameweek.points) : "—");
-    setText("stat-gameweek", lastGameweek ? `Gameweek ${lastGameweek.gameweek}` : "No gameweek results yet");
+    setText("stat-gameweek", currentGameweek ? `GW ${currentGameweek} · in progress` : "Current FPL gameweek unavailable");
     setText("stat-overall-points", "—");
     setText("stat-rank", lastGameweek?.overall_rank ? lastGameweek.overall_rank.toLocaleString() : "—");
     const rankTrend = document.getElementById("stat-rank-trend");
@@ -1772,10 +1858,10 @@ function startApp(root: HTMLDivElement) {
       if (lastGameweek?.overall_rank && previousGameweek?.overall_rank) {
         const change = previousGameweek.overall_rank - lastGameweek.overall_rank;
         if (change > 0) {
-          rankTrend.textContent = `↑ Improved ${change.toLocaleString()} places vs GW ${previousGameweek.gameweek}`;
+          rankTrend.textContent = `↑ Improved vs GW ${previousGameweek.gameweek}`;
           rankTrend.classList.add("rank-trend-positive");
         } else if (change < 0) {
-          rankTrend.textContent = `↓ Fell ${Math.abs(change).toLocaleString()} places vs GW ${previousGameweek.gameweek}`;
+          rankTrend.textContent = `↓ Declined vs GW ${previousGameweek.gameweek}`;
           rankTrend.classList.add("rank-trend-negative");
         } else {
           rankTrend.textContent = `→ Unchanged vs GW ${previousGameweek.gameweek}`;
@@ -1859,6 +1945,10 @@ function startApp(root: HTMLDivElement) {
 
   const signOut = async () => {
     try {
+      if (autoSyncTimer !== null) {
+        window.clearInterval(autoSyncTimer);
+        autoSyncTimer = null;
+      }
       const { error } = await supabase.auth.signOut();
       if (error) setNotice("team-notice", error.message, "error");
     } catch (error) {
