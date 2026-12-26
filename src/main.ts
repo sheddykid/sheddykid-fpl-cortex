@@ -1447,7 +1447,7 @@ function startApp(root: HTMLDivElement) {
         stat("Bonus", String(response.player.bonus ?? 0)),
         stat("Selected by", `${response.player.ownership_pct.toFixed(1)}%`),
         stat("Availability", response.player.chance_of_playing_next_round === null ? "Unknown" : `${response.player.chance_of_playing_next_round}%`),
-        stat("Goals + assists", `${(response.player.goals ?? 0) + (response.player.assists ?? 0)}`)
+        stat("Goals + assists", `${Number(response.player.goals ?? 0) + Number(response.player.assists ?? 0)}`)
       );
       const analysisBlock = document.createElement("div");
       analysisBlock.className = "player-profile-analysis";
