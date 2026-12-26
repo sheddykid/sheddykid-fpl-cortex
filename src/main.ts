@@ -5,6 +5,26 @@ import "./site.css";
 const app = document.querySelector<HTMLDivElement>("#app");
 if (!app) throw new Error("The FPL Cortex app root is missing.");
 
+type Theme = "dark" | "light";
+const savedTheme = localStorage.getItem("fpl-cortex-theme");
+const initialTheme: Theme = savedTheme === "light" || savedTheme === "dark"
+  ? savedTheme
+  : window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+
+const applyTheme = (theme: Theme) => {
+  document.documentElement.dataset.theme = theme;
+  localStorage.setItem("fpl-cortex-theme", theme);
+  const themeColor = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+  if (themeColor) themeColor.content = theme === "light" ? "#f5f8f5" : "#081522";
+  const button = document.getElementById("theme-toggle");
+  if (button) {
+    button.textContent = theme === "dark" ? "☼ Light mode" : "☾ Dark mode";
+    button.setAttribute("aria-label", theme === "dark" ? "Switch to light mode" : "Switch to dark mode");
+  }
+};
+
+applyTheme(initialTheme);
+
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
 const supabasePublishableKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
 
@@ -545,7 +565,7 @@ function startApp(root: HTMLDivElement) {
         </section>
         <section class="auth-panel">
           <div class="auth-card">
-            <p class="eyebrow">WELCOME TO CORTEX</p>
+            <div class="auth-card-top"><p class="eyebrow">WELCOME TO CORTEX</p><button id="theme-toggle" class="theme-toggle" type="button"></button></div>
             <h2 id="auth-title"></h2>
             <p id="auth-description" class="muted"></p>
             <form id="auth-form" class="form-stack">
@@ -576,6 +596,10 @@ function startApp(root: HTMLDivElement) {
     setText("auth-submit", authMode === "signin" ? "Sign in" : "Create account");
     setText("auth-switch-label", authMode === "signin" ? "New to FPL Cortex?" : "Already have an account?");
     setText("auth-switch", authMode === "signin" ? "Create an account" : "Sign in instead");
+    applyTheme(document.documentElement.dataset.theme === "light" ? "light" : "dark");
+    document.getElementById("theme-toggle")?.addEventListener("click", () => {
+      applyTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
+    });
 
     document.getElementById("auth-switch")?.addEventListener("click", () => {
       authMode = authMode === "signin" ? "signup" : "signin";
@@ -645,6 +669,7 @@ function startApp(root: HTMLDivElement) {
             <label class="sr-only" for="manager-select">Choose a linked FPL team</label>
             <select id="manager-select" hidden></select>
             <button id="refresh-team" class="button button-quiet" type="button">Refresh</button>
+            <button id="theme-toggle" class="theme-toggle" type="button"></button>
             <span id="account-email" class="account-email"></span>
             <button id="sign-out" class="button button-quiet" type="button">Sign out</button>
           </div>
@@ -873,6 +898,10 @@ function startApp(root: HTMLDivElement) {
     `;
 
     setText("account-email", session.user.email ?? "Signed in");
+    applyTheme(document.documentElement.dataset.theme === "light" ? "light" : "dark");
+    document.getElementById("theme-toggle")?.addEventListener("click", () => {
+      applyTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
+    });
     const managerSelect = document.getElementById("manager-select");
     managerSelect?.addEventListener("change", event => {
       const target = event.currentTarget;
