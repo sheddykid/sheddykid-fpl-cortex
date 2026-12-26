@@ -239,6 +239,10 @@ async function getMyTeam(userId: string, fplManagerId?: number) {
   for (const result of transferHistory.filter(row => row.gameweek < (currentGameweek ?? Number.MAX_SAFE_INTEGER))) {
     freeTransfers = Math.min(5, Math.max(0, freeTransfers - Number(result.transfers_made ?? 0)) + 1);
   }
+  const currentGameweekTransfers = transferHistory.find(row => row.gameweek === currentGameweek);
+  if (currentGameweekTransfers) {
+    freeTransfers = Math.max(0, freeTransfers - Number(currentGameweekTransfers.transfers_made ?? 0));
+  }
 
   return {
     manager,
