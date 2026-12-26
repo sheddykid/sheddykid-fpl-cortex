@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="title">
+  <title>FPL Cortex</title>
+  <rect width="64" height="64" rx="16" fill="#d4f36a"/>
+  <path d="M18 15h29v9H28v8h17v9H28v8H18V15Z" fill="#12200d"/>
+  <circle cx="48" cy="17" r="5" fill="#12200d"/>
+</svg>

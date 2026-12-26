@@ -39,3 +39,25 @@ export async function loadPicksWithFallback<T>(
     };
   }
 }
+
+export function applyTransfersToPicks(
+  picks: any[],
+  transfers: any[],
+  fromGameweek: number,
+  throughGameweek: number
+) {
+  const next = picks.map(pick => ({ ...pick }));
+  for (const transfer of transfers
+    .filter(item => Number(item.event) > fromGameweek && Number(item.event) <= throughGameweek)
+    .sort((left, right) => Number(left.event) - Number(right.event) || String(left.time ?? "").localeCompare(String(right.time ?? "")))) {
+    const outgoingIndex = next.findIndex(pick => pick.element === transfer.element_out);
+    if (outgoingIndex < 0) continue;
+    next[outgoingIndex] = {
+      ...next[outgoingIndex],
+      element: transfer.element_in,
+      purchase_price: transfer.purchase_price ?? next[outgoingIndex].purchase_price,
+      selling_price: transfer.selling_price ?? next[outgoingIndex].selling_price
+    };
+  }
+  return next;
+}

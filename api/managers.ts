@@ -1,4 +1,4 @@
-import type { VercelRequest, VercelResponse } from "@vercel/node";
+import type { VercelRequest, VercelResponse } from "../src/vercel-types.js";
 import { metric } from "@vercel/functions";
 import { authenticateBearer, SupabaseAuthServiceError } from "../src/fpl/auth.js";
 import { checked, getDb, SupabaseConfigurationError } from "../src/fpl/db.js";
@@ -32,6 +32,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
 
     const managerId = Number(req.body?.manager_id);
+    const syncExisting = req.body?.sync === true;
     if (!Number.isSafeInteger(managerId) || managerId <= 0) {
       return reply(400, { error: "Request body must include a positive integer manager_id (public FPL Team ID)." });
     }
@@ -41,6 +42,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         .eq("fpl_manager_id", managerId).maybeSingle()
     );
     if (existing?.owner_user_id === identity.userId) {
+      if (syncExisting) {
+        const result = await syncManager(managerId, identity.userId);
+        return reply(200, { ok: true, ...result, already_linked: true }, result.warnings.length ? "partial" : "success");
+      }
       return reply(200, { ok: true, manager_id: managerId, already_linked: true });
     }
     if (existing?.owner_user_id) {
