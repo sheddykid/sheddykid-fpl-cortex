@@ -57,7 +57,8 @@ const teamResponseSchema = z.object({
     points: z.number().nullable(),
     overall_points: z.number().nullable(),
     overall_rank: z.number().nullable(),
-    gameweek_rank: z.number().nullable()
+    gameweek_rank: z.number().nullable(),
+    bank_m: z.number().nullable()
   }).nullable().optional(),
   last_synced_at: z.string().nullable(),
   latest_snapshot: z.object({
@@ -1162,6 +1163,14 @@ function startApp(root: HTMLDivElement) {
     );
     if (!teamResult.success) throw new Error("The live FPL team response returned an unexpected format.");
     renderTeam(teamResult.data);
+    if (activePage === "planner") {
+      if (teamResult.data.live?.overall_rank !== null && teamResult.data.live?.overall_rank !== undefined) {
+        setText("plan-rank", teamResult.data.live.overall_rank.toLocaleString());
+      }
+      if (teamResult.data.live?.bank_m !== null && teamResult.data.live?.bank_m !== undefined) {
+        setText("plan-bank", `£${teamResult.data.live.bank_m.toFixed(1)}m`);
+      }
+    }
   };
 
   const setPageNotice = (message: string, kind: "info" | "success" | "error" = "info") => {

@@ -241,7 +241,8 @@ async function getMyTeam(userId: string, fplManagerId?: number) {
       points: typeof liveEntry?.summary_event_points === "number" ? liveEntry.summary_event_points : null,
       overall_points: typeof liveEntry?.summary_overall_points === "number" ? liveEntry.summary_overall_points : null,
       overall_rank: typeof liveEntry?.summary_overall_rank === "number" ? liveEntry.summary_overall_rank : null,
-      gameweek_rank: typeof liveEntry?.summary_event_rank === "number" ? liveEntry.summary_event_rank : null
+      gameweek_rank: typeof liveEntry?.summary_event_rank === "number" ? liveEntry.summary_event_rank : null,
+      bank_m: typeof liveEntry?.last_deadline_bank === "number" ? liveEntry.last_deadline_bank / 10 : null
     },
     last_synced_at: managerSeason.last_synced_at,
     latest_snapshot: snapshot ? {
@@ -620,12 +621,14 @@ async function execute(name:string,a:any,userId?:string) {
       ).slice(0, 5);
       const selectedIds = new Set(players.map(player => player.id));
       const bankTenths = Number(result.entry_history?.bank);
-      const transferSuggestions = Number.isFinite(bankTenths)
+      const liveBankTenths = Number(entry.last_deadline_bank);
+      const plannerBankTenths = Number.isFinite(liveBankTenths) ? liveBankTenths : bankTenths;
+      const transferSuggestions = Number.isFinite(plannerBankTenths)
         ? result.picks.flatMap((pick: any) => {
           const outgoing = find(pick.element);
           const sellingTenths = Number(pick.selling_price
             ?? sellingPriceTenths(Number(pick.purchase_price ?? outgoing.now_cost), outgoing.now_cost));
-          const budgetTenths = sellingTenths + bankTenths;
+          const budgetTenths = sellingTenths + plannerBankTenths;
           const target = all
             .filter(player => !selectedIds.has(player.id)
               && player.element_type === outgoing.element_type
@@ -752,7 +755,7 @@ async function execute(name:string,a:any,userId?:string) {
         manager: entry.name ?? null,
         rank: entry.summary_overall_rank ?? null,
         overall_points: entry.summary_overall_points ?? null,
-        bank_m: Number.isFinite(bankTenths) ? bankTenths / 10 : null,
+        bank_m: Number.isFinite(plannerBankTenths) ? plannerBankTenths / 10 : null,
         formation: selection.formation,
         score_method: "Relative 0-100 index: season output 35%, recent form 20%, attacking involvement 20%, target-gameweek fixture ease 15%, set-piece involvement 10%; availability and minutes reliability multiply the score. It is not a points forecast.",
         score_weights: gameweekScoreWeights,
