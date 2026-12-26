@@ -52,6 +52,13 @@ const teamResponseSchema = z.object({
   manager: linkedManagerSchema,
   season_id: z.number().int(),
   current_gameweek: z.number().int().nullable(),
+  live: z.object({
+    gameweek: z.number().int().nullable(),
+    points: z.number().nullable(),
+    overall_points: z.number().nullable(),
+    overall_rank: z.number().nullable(),
+    gameweek_rank: z.number().nullable()
+  }).nullable().optional(),
   last_synced_at: z.string().nullable(),
   latest_snapshot: z.object({
     gameweek: z.number().int(),
@@ -1017,13 +1024,7 @@ function startApp(root: HTMLDivElement) {
         if (!session || selectedManagerId === null || document.hidden || autoSyncInFlight) return;
         autoSyncInFlight = true;
         try {
-          await fetchApi("/api/managers", {
-            method: "POST",
-            body: JSON.stringify({ manager_id: selectedManagerId, sync: true })
-          });
-          gameweekPlan = null;
-          gameweekPlanPromise = null;
-          await loadSelectedManager();
+          await refreshLiveTeam();
         } catch {
           // Keep the current dashboard usable if the minute sync is temporarily unavailable.
         } finally {
@@ -1152,6 +1153,15 @@ function startApp(root: HTMLDivElement) {
       setText("team-title", "Team data unavailable");
       setNotice("team-notice", error instanceof Error ? error.message : "Unable to load this team.", "error");
     }
+  };
+
+  const refreshLiveTeam = async () => {
+    if (selectedManagerId === null) return;
+    const teamResult = teamResponseSchema.safeParse(
+      await callMcpTool("get_my_team", { team_id: selectedManagerId })
+    );
+    if (!teamResult.success) throw new Error("The live FPL team response returned an unexpected format.");
+    renderTeam(teamResult.data);
   };
 
   const setPageNotice = (message: string, kind: "info" | "success" | "error" = "info") => {
@@ -1848,10 +1858,13 @@ function startApp(root: HTMLDivElement) {
     const displayName = team.manager.display_name || `FPL team ${team.manager.fpl_manager_id}`;
     setText("season-label", `SEASON ${team.season_id}`);
     setText("team-title", displayName);
-    setText("stat-points", lastGameweek ? String(lastGameweek.points) : "—");
+    const livePoints = team.live?.points ?? lastGameweek?.points ?? null;
+    const liveOverallPoints = team.live?.overall_points ?? null;
+    const liveOverallRank = team.live?.overall_rank ?? lastGameweek?.overall_rank ?? null;
+    setText("stat-points", livePoints === null ? "—" : String(livePoints));
     setText("stat-gameweek", currentGameweek ? `GW ${currentGameweek} · in progress` : "Current FPL gameweek unavailable");
-    setText("stat-overall-points", "—");
-    setText("stat-rank", lastGameweek?.overall_rank ? lastGameweek.overall_rank.toLocaleString() : "—");
+    setText("stat-overall-points", liveOverallPoints === null ? "—" : liveOverallPoints.toLocaleString());
+    setText("stat-rank", liveOverallRank ? liveOverallRank.toLocaleString() : "—");
     const rankTrend = document.getElementById("stat-rank-trend");
     if (rankTrend) {
       rankTrend.className = "rank-trend";
@@ -1881,8 +1894,8 @@ function startApp(root: HTMLDivElement) {
         rankTrend.setAttribute("aria-label", label);
         rankTrend.title = label;
       };
-      if (lastGameweek?.overall_rank && previousGameweek?.overall_rank) {
-        const change = previousGameweek.overall_rank - lastGameweek.overall_rank;
+      if (liveOverallRank && previousGameweek?.overall_rank) {
+        const change = previousGameweek.overall_rank - liveOverallRank;
         if (change > 0) {
           drawArrow("up", "Overall rank improved versus the previous completed gameweek");
           rankTrend.classList.add("rank-trend-positive");

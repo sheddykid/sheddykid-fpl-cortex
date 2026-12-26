@@ -166,6 +166,12 @@ async function getMyTeam(userId: string, fplManagerId?: number) {
       .order("created_at", { ascending: true })
   );
   const manager = selectLinkedManager(managers, fplManagerId);
+  let liveEntry: any = null;
+  try {
+    liveEntry = await get<any>(`entry/${manager.fpl_manager_id}/`);
+  } catch {
+    // The stored snapshot remains available if FPL's public entry endpoint is temporarily unavailable.
+  }
 
   const managerSeason = await checked<any>(
     db.from("manager_seasons").select("id,season_id,last_synced_at")
@@ -230,6 +236,13 @@ async function getMyTeam(userId: string, fplManagerId?: number) {
     manager,
     season_id: managerSeason.season_id,
     current_gameweek: currentGameweek,
+    live: {
+      gameweek: currentGameweek,
+      points: typeof liveEntry?.summary_event_points === "number" ? liveEntry.summary_event_points : null,
+      overall_points: typeof liveEntry?.summary_overall_points === "number" ? liveEntry.summary_overall_points : null,
+      overall_rank: typeof liveEntry?.summary_overall_rank === "number" ? liveEntry.summary_overall_rank : null,
+      gameweek_rank: typeof liveEntry?.summary_event_rank === "number" ? liveEntry.summary_event_rank : null
+    },
     last_synced_at: managerSeason.last_synced_at,
     latest_snapshot: snapshot ? {
       gameweek: snapshot.gameweek,
