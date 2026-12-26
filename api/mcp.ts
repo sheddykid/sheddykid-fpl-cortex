@@ -708,6 +708,12 @@ async function execute(name:string,a:any,userId?:string) {
       const differentialOptions = players.filter(player => num(player.selected_by_percent) <= 10)
         .sort((left, right) => scoreFor(right) - scoreFor(left))
         .map(describe);
+      let communityEvidence: Awaited<ReturnType<typeof fetchCommunityEvidence>> | null = null;
+      try {
+        communityEvidence = await fetchCommunityEvidence(undefined, 10);
+      } catch {
+        // Community evidence is supplementary; an unavailable feed must not block the planner.
+      }
       const coverage = {
         applied: [
           { tool: "get_my_team", reason: "Confirmed this team belongs to the signed-in account." },
@@ -739,10 +745,19 @@ async function execute(name:string,a:any,userId?:string) {
           { tool: "get_team_analysis", reason: "Club-wide season totals are not needed to select this manager's players." },
           { tool: "evaluate_transfer_hit", reason: "The FPL picks response does not provide free-transfer availability here; the plan does not recommend taking a hit." }
         ],
-        unavailable: [
-          { tool: "get_fpl_community_consensus", reason: "External community-source ingestion and citation storage are not configured." }
-        ]
+        unavailable: [] as Array<{ tool: string; reason: string }>
       };
+      if (communityEvidence?.evidence.length) {
+        coverage.applied.push({
+          tool: "get_fpl_community_consensus",
+          reason: `Fetched ${communityEvidence.evidence.length} recent source-backed community posts from configured public RSS feeds.`
+        });
+      } else {
+        coverage.unavailable.push({
+          tool: "get_fpl_community_consensus",
+          reason: "Configured public RSS feeds returned no recent community evidence."
+        });
+      }
       const describedById = new Map(players.map(player => [player.id, describe(player)]));
       const savedCaptainPick = result.picks.find((pick: any) => pick.is_captain);
       const savedCaptain = savedCaptainPick
@@ -756,6 +771,7 @@ async function execute(name:string,a:any,userId?:string) {
         rank: entry.summary_overall_rank ?? null,
         overall_points: entry.summary_overall_points ?? null,
         bank_m: Number.isFinite(plannerBankTenths) ? plannerBankTenths / 10 : null,
+        community_evidence: communityEvidence,
         formation: selection.formation,
         score_method: "Relative 0-100 index: season output 35%, recent form 20%, attacking involvement 20%, target-gameweek fixture ease 15%, set-piece involvement 10%; availability and minutes reliability multiply the score. It is not a points forecast.",
         score_weights: gameweekScoreWeights,
