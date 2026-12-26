@@ -131,6 +131,40 @@ create table if not exists fpl_cortex.player_gameweek_stats (
   source_payload jsonb not null default '{}'::jsonb, source_updated_at timestamptz not null default now(), unique (player_season_id, gameweek)
 );
 
+create table if not exists fpl_cortex.model_versions (
+  id uuid primary key default gen_random_uuid(), model_key text not null, version text not null,
+  description text, config jsonb not null default '{}'::jsonb, created_at timestamptz not null default now(), unique (model_key, version)
+);
+create table if not exists fpl_cortex.decision_runs (
+  id uuid primary key default gen_random_uuid(), manager_season_id uuid not null references fpl_cortex.manager_seasons(id) on delete cascade,
+  gameweek smallint not null check (gameweek between 1 and 38), decision_type text not null, model_version_id uuid references fpl_cortex.model_versions(id) on delete set null,
+  input_snapshot_id uuid, generated_at timestamptz not null default now(), inputs jsonb not null default '{}'::jsonb,
+  summary text, status text not null default 'generated', created_at timestamptz not null default now()
+);
+create table if not exists fpl_cortex.decisions (
+  id uuid primary key default gen_random_uuid(), decision_run_id uuid not null references fpl_cortex.decision_runs(id) on delete cascade,
+  rank_order smallint not null default 1, action text not null, subject_player_season_id uuid, target_player_season_id uuid,
+  recommendation jsonb not null default '{}'::jsonb, rationale jsonb not null default '{}'::jsonb, confidence numeric(5,4), expected_points numeric(7,3),
+  accepted boolean, actualised_at timestamptz, created_at timestamptz not null default now(), unique (decision_run_id, rank_order)
+);
+create table if not exists fpl_cortex.player_predictions (
+  id uuid primary key default gen_random_uuid(), manager_season_id uuid references fpl_cortex.manager_seasons(id) on delete cascade,
+  player_season_id uuid not null references fpl_cortex.player_seasons(id) on delete restrict, gameweek smallint not null check (gameweek between 1 and 38),
+  model_version_id uuid references fpl_cortex.model_versions(id) on delete set null, decision_run_id uuid references fpl_cortex.decision_runs(id) on delete set null,
+  predicted_at timestamptz not null default now(), expected_points numeric(7,3) not null, floor_points numeric(7,3), ceiling_points numeric(7,3),
+  confidence numeric(5,4), minutes_probability numeric(5,4), fixture_context jsonb not null default '{}'::jsonb, feature_snapshot jsonb not null default '{}'::jsonb
+);
+create table if not exists fpl_cortex.prediction_outcomes (
+  id uuid primary key default gen_random_uuid(), prediction_id uuid not null unique references fpl_cortex.player_predictions(id) on delete cascade,
+  actual_points numeric(7,3) not null, actual_minutes integer not null check (actual_minutes >= 0), points_error numeric(8,3) not null,
+  absolute_error numeric(8,3) not null check (absolute_error >= 0), evaluated_at timestamptz not null default now(), source_payload jsonb not null default '{}'::jsonb
+);
+create table if not exists fpl_cortex.decision_evaluations (
+  id uuid primary key default gen_random_uuid(), decision_id uuid not null unique references fpl_cortex.decisions(id) on delete cascade,
+  evaluated_gameweek smallint check (evaluated_gameweek between 1 and 38), outcome text, points_delta numeric(8,3), rank_delta bigint,
+  evaluation_metrics jsonb not null default '{}'::jsonb, notes text, evaluated_at timestamptz not null default now()
+);
+
 create table if not exists fpl_cortex.sync_runs (
   id uuid primary key default gen_random_uuid(), manager_season_id uuid references fpl_cortex.manager_seasons(id) on delete cascade,
   sync_scope text not null, status text not null default 'running', started_at timestamptz not null default now(), completed_at timestamptz,

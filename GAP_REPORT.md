@@ -15,18 +15,18 @@
 - Corrected FPL selling-price calculation for price falls and added `@vercel/functions` metrics to the MCP, manager and sync handlers.
 - Updated setup/security documentation. All database changes are scoped to `fpl_cortex`; Geolens tables and shared Supabase Auth settings were not changed.
 
-The multi-page planner is implemented and validated in the current working tree, but it is not part of the production deployment listed below. No deployment has been run for this release.
+The multi-page planner and the follow-up reliability/auth/schema fixes are implemented, validated, pushed to `main`, and deployed to Production in the deployment listed below.
 
 ## Remaining gaps and production blockers
 
 | Area | Status |
 | --- | --- |
 | Production configuration | `SUPABASE_SERVICE_ROLE_KEY` is configured as a Vercel Secret in Production, Preview and Development. The required Supabase URL and sync secrets are also present. Secret values are not recorded here. |
-| Scheduled sync | `FPL_MANAGER_ID` is configured in all three Vercel environments for the supplied team. The existing cron runs once daily at 05:00 UTC and supports one configured team; refreshing every linked user's team on a schedule is not implemented. |
+| Scheduled sync | The Vercel cron runs once daily at 05:00 UTC and discovers every manager with a non-null `owner_user_id`; managers are synced one at a time and failures are returned per manager. |
 | Sync capacity | Linking a new public manager ID triggers a full sync. Repeated requests for the same linked ID are idempotent, but there is no per-user linked-team cap or distributed rate limit for distinct IDs; add one or move ingestion to a durable background queue before an open public release. |
 | End-to-end account test | Verified with the signed-in user: the linked team is returned by `/api/managers` and `get_my_team` renders the 15-player squad and five recent gameweeks. No credentials were recorded. |
 | Analytics availability | The earlier upcoming-gameweek fallback and dashboard schema fix are deployed. The current working-tree planner adds a full multi-page plan; that release still needs a separately approved deployment and authenticated production verification. |
-| Deployment verification | Production deployment is `READY` at [sheddykid-fpl-cortex.vercel.app](https://sheddykid-fpl-cortex.vercel.app), deployed as `dpl_B59iNmzPRwRhhmh3iZDbTR59F9US` with a 17-second build. Vercel Authentication protects the deployment. The local `.env.local` is excluded from deployment by `.vercelignore`. |
+| Deployment verification | Production deployment is `READY` at [sheddykid-fpl-cortex.vercel.app](https://sheddykid-fpl-cortex.vercel.app), deployed as `dpl_BhnmD9RP64ddVL2wbA3oaxDNbpGH` from commit `e1f4e52`. The local `.env.local` is excluded from deployment by `.vercelignore`. |
 | Website deployment | Deployed with public `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` configured in Production, Preview and Development. If email confirmation is enabled, add the production callback origin to the shared Supabase Auth redirect allowlist only after approval. |
 | MCP sign-in | OAuth resource discovery, WWW-Authenticate challenges and the `/oauth/consent` UI are implemented. Supabase OAuth Server must be enabled in the project dashboard before clients can complete the OAuth flow; bearer tokens remain supported. |
 | FPL ownership proof | A public FPL Team ID does not prove control of that FPL account. Linking associates public FPL data with a Supabase user but is not identity verification. No FPL password is collected or stored. |
