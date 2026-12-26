@@ -662,6 +662,7 @@ function startApp(root: HTMLDivElement) {
     root.innerHTML = `
       <div class="dashboard-shell">
         <header class="topbar">
+          <button id="nav-toggle" class="nav-toggle" type="button" aria-label="Open navigation" aria-expanded="false" aria-controls="main-sidebar">☰</button>
           <a class="brand" href="/" aria-label="FPL Cortex home">
             <span class="brand-mark">FC</span><span>FPL CORTEX</span>
           </a>
@@ -676,11 +677,12 @@ function startApp(root: HTMLDivElement) {
         </header>
 
         <div class="dashboard-layout">
-          <aside class="sidebar">
+          <aside id="main-sidebar" class="sidebar">
             <p class="eyebrow sidebar-label">FPL CORTEX</p>
             <nav aria-label="Main navigation">${navigation}</nav>
             <div class="sidebar-footer"><span class="live-dot"></span> Official FPL data</div>
           </aside>
+          <button id="sidebar-backdrop" class="sidebar-backdrop" type="button" aria-label="Close navigation"></button>
 
           <main class="dashboard-main">
             <section class="dashboard-heading">
@@ -918,6 +920,30 @@ function startApp(root: HTMLDivElement) {
     });
     document.getElementById("sign-out")?.addEventListener("click", () => {
       void signOut();
+    });
+    const sidebar = document.getElementById("main-sidebar");
+    const backdrop = document.getElementById("sidebar-backdrop");
+    const navToggle = document.getElementById("nav-toggle");
+    const closeNavigation = () => {
+      sidebar?.classList.remove("sidebar-open");
+      backdrop?.classList.remove("backdrop-visible");
+      navToggle?.setAttribute("aria-expanded", "false");
+      navToggle?.setAttribute("aria-label", "Open navigation");
+    };
+    const openNavigation = () => {
+      sidebar?.classList.add("sidebar-open");
+      backdrop?.classList.add("backdrop-visible");
+      navToggle?.setAttribute("aria-expanded", "true");
+      navToggle?.setAttribute("aria-label", "Close navigation");
+    };
+    navToggle?.addEventListener("click", () => {
+      if (sidebar?.classList.contains("sidebar-open")) closeNavigation();
+      else openNavigation();
+    });
+    backdrop?.addEventListener("click", closeNavigation);
+    document.querySelectorAll<HTMLAnchorElement>("[data-page-link]").forEach(link => link.addEventListener("click", closeNavigation));
+    document.addEventListener("keydown", event => {
+      if (event.key === "Escape") closeNavigation();
     });
     document.getElementById("refresh-team")?.addEventListener("click", () => {
       gameweekPlan = null;

@@ -620,6 +620,22 @@ a {
   background: rgb(8 21 34 / 84%);
 }
 
+.nav-toggle {
+  display: none;
+  min-width: 38px;
+  min-height: 38px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: transparent;
+  color: var(--text);
+  font-size: 18px;
+}
+
+.sidebar-backdrop {
+  display: none;
+}
+
 .account-tools,
 .team-actions {
   display: flex;
@@ -1008,14 +1024,45 @@ td:first-child {
   }
 
   .sidebar {
-    position: sticky;
-    z-index: 3;
+    position: fixed;
+    z-index: 10;
     top: 0;
-    height: auto;
-    padding: 10px 14px;
-    border-right: 0;
-    border-bottom: 1px solid rgb(255 255 255 / 7%);
-    background: #0a1926;
+    left: 0;
+    width: min(82vw, 280px);
+    height: 100vh;
+    padding: 28px 15px 18px;
+    border-right: 1px solid var(--line);
+    border-bottom: 0;
+    background: var(--surface);
+    box-shadow: 18px 0 45px rgb(0 0 0 / 18%);
+    transform: translateX(-105%);
+    transition: transform 180ms ease;
+  }
+
+  .sidebar.sidebar-open {
+    transform: translateX(0);
+  }
+
+  .sidebar-backdrop {
+    position: fixed;
+    z-index: 9;
+    inset: 0;
+    display: block;
+    border: 0;
+    background: rgb(4 12 18 / 55%);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 180ms ease;
+  }
+
+  .sidebar-backdrop.backdrop-visible {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  .nav-toggle {
+    display: inline-grid;
+    place-items: center;
   }
 
   .sidebar-label,
@@ -1025,16 +1072,8 @@ td:first-child {
   }
 
   .sidebar nav {
-    display: flex;
-    overflow-x: auto;
-    gap: 6px;
-    scrollbar-width: thin;
-  }
-
-  .nav-link {
-    flex: 0 0 auto;
-    padding: 9px 11px;
-    white-space: nowrap;
+    display: grid;
+    gap: 4px;
   }
 
   .dashboard-layout .dashboard-main {
