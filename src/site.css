@@ -1327,6 +1327,8 @@ td:first-child {
   --input: #ffffff;
   --blue: #26709b;
   --danger: #b4233d;
+  --accent: #4d7c35;
+  --accent-strong: #3d682a;
 }
 
 [data-theme="light"] body {
@@ -1384,6 +1386,11 @@ td:first-child {
 [data-theme="light"] .button-quiet:hover:not(:disabled) {
   border-color: #91ad9d;
   background: #eef5ef;
+}
+
+[data-theme="light"] .button-primary,
+[data-theme="light"] .score-badge {
+  color: #fff;
 }
 
 [data-theme="light"] .topbar {
