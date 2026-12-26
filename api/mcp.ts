@@ -1,26 +1,17 @@
 import { createMcpHandler } from "mcp-handler";
+import { metric } from "@vercel/functions";
 import { z } from "zod";
+import { authenticateBearer, SupabaseAuthServiceError } from "../src/fpl/auth.js";
+import { getDb, checked, SupabaseConfigurationError } from "../src/fpl/db.js";
+import { availabilityProbability, chooseStartingXI, selectionScore, sellingPriceTenths } from "../src/fpl/analysis.js";
+import { selectLinkedManager } from "../src/fpl/ownership.js";
+import { fplGet as get } from "../src/fpl/api.js";
+import { loadPicksWithFallback } from "../src/fpl/picks.js";
+import { gameweekScoreWeights, scoreGameweekPlayers } from "../src/fpl/recommendations.js";
 
-const API = "https://fantasy.premierleague.com/api/";
-const cache = new Map<string, { expires: number; value: any }>();
-
-async function get<T = any>(path: string): Promise<T> {
-  const key = new URL(path, API).toString();
-  const old = cache.get(key);
-  if (old && old.expires > Date.now()) return old.value as T;
-  const res = await fetch(key, {
-    headers: { Accept: "application/json", "User-Agent": "Sheddykid-FPL-Cortex/0.1" },
-    signal: AbortSignal.timeout(12000)
-  });
-  if (!res.ok) throw new Error(`FPL API returned HTTP ${res.status} for ${path}`);
-  const value = await res.json();
-  cache.set(key, { value, expires: Date.now() + 60_000 });
-  return value as T;
-}
-
-const output = (data: unknown) => ({
+const output = (data: unknown, source = "Official Fantasy Premier League API") => ({
   content: [{ type: "text" as const, text: JSON.stringify({
-    source: "Official Fantasy Premier League API",
+    source,
     retrieved_at: new Date().toISOString(),
     data
   }, null, 2) }]
@@ -41,12 +32,52 @@ type Player = {
   penalties_order:number|null; corners_and_indirect_freekicks_order:number|null;
   direct_freekicks_order:number|null; starts:number; influence:string; creativity:string;
   threat:string; saves:number; tackles:number; recoveries:number; clearances_blocks_interceptions:number;
+  transfers_in_event?:number; transfers_out_event?:number; cost_change_event?:number;
+  cost_change_start?:number; cost_change_event_rise?:number; cost_change_event_fall?:number;
 };
 type Bootstrap = { events:any[]; teams:any[]; elements:Player[]; element_types:any[] };
 const pos = (id:number) => ["","Goalkeeper","Defender","Midfielder","Forward"][id] ?? "Unknown";
 const positionMap: Record<string, number> = { goalkeeper: 1, defender: 2, midfielder: 3, forward: 4 };
 const num = (v:unknown) => Number(v ?? 0);
+const squadBasisNote = (target: number, source: number) => source === target
+  ? ""
+  : `GW${target} picks are not available yet; using the latest FPL squad from GW${source}. `;
 async function base() { return get<Bootstrap>("bootstrap-static/"); }
+function nextGameweek(b: Bootstrap): number | undefined {
+  return b.events.find(event => event.is_next)?.id
+    ?? b.events.find(event => event.is_current)?.id
+    ?? b.events.find(event => !event.finished)?.id;
+}
+async function entryPicks(entryId: number, gameweek: number) {
+  const result = await get<any>(`entry/${entryId}/event/${gameweek}/picks/`);
+  if (!Array.isArray(result.picks) || result.picks.length !== 15) {
+    throw new Error(`FPL did not return a complete 15-player squad for gameweek ${gameweek}.`);
+  }
+  return result;
+}
+async function upcomingFixtures(teamId: number, gameweeks = 3, startGameweek?: number) {
+  const b = await base();
+  const start = startGameweek ?? nextGameweek(b);
+  if (!start) throw new Error("No current or upcoming gameweek is available.");
+  const fixtures = await get<any[]>("fixtures/");
+  return fixtures
+    .filter(f => f.event !== null && f.event >= start && f.event < start + gameweeks
+      && (f.team_h === teamId || f.team_a === teamId))
+    .sort((a, c) => a.event - c.event || String(a.kickoff_time).localeCompare(String(c.kickoff_time)))
+    .map(f => {
+      const home = f.team_h === teamId;
+      const opponentId = home ? f.team_a : f.team_h;
+      return {
+        gameweek: f.event,
+        opponent: b.teams.find(team => team.id === opponentId)?.name ?? "Unknown",
+        opponent_id: opponentId,
+        home,
+        difficulty: home ? f.team_h_difficulty : f.team_a_difficulty,
+        kickoff_time: f.kickoff_time,
+        finished: f.finished
+      };
+    });
+}
 async function player(id:number) {
   const b=await base(); const p=b.elements.find(x=>x.id===id);
   if(!p) throw new Error(`Player ID ${id} was not found in the current FPL player list.`);
@@ -75,13 +106,21 @@ const common = z.object({
   transfer_in_id:z.number().int().positive().optional(),
   transfer_out_id:z.number().int().positive().optional(),
   bank_m:z.number().min(0).max(30).optional(),
+  budget_m:z.number().min(3.5).max(30).optional(),
   free_transfers:z.number().int().min(0).max(5).optional(),
   hit_cost:z.number().int().min(0).max(20).optional(),
+  purchase_price_tenths:z.number().int().min(0).max(200).optional(),
   chip:z.enum(["wildcard","free_hit","bench_boost","triple_captain"]).optional(),
-  limit:z.number().int().min(1).max(25).optional()
+  limit:z.number().int().min(1).max(25).optional(),
+  page:z.number().int().min(1).max(1000).optional(),
+  page_size:z.number().int().min(10).max(100).optional(),
+  sort_by:z.enum(["points","form","price","ownership","minutes"]).optional(),
+  availability_filter:z.enum(["all","available","doubtful","unavailable"]).optional(),
+  set_piece_only:z.boolean().optional()
 }).passthrough();
 
 const definitions: Array<{name:string; title:string; description:string}> = [
+  {name:"list_players",title:"Player catalogue",description:"Search and paginate the current FPL player pool with position, club, availability, set-piece, form and price filters."},
   {name:"get_player_analysis",title:"Player analysis",description:"Complete player statistics and evidence-based evaluation. Supply player_id."},
   {name:"compare_players",title:"Compare players",description:"Compare two or more players across output, minutes, underlying data, price and availability. Supply player_ids."},
   {name:"get_player_form",title:"Player form",description:"Analyse recent match-by-match performances. Supply player_id."},
@@ -90,14 +129,15 @@ const definitions: Array<{name:string; title:string; description:string}> = [
   {name:"get_set_piece_takers",title:"Set-piece takers",description:"Penalty, corner and direct free-kick responsibilities where the official FPL feed publishes ordering fields. Optionally supply team_id."},
   {name:"get_tactical_roles",title:"Tactical roles",description:"Investigate attacking defenders, position and role changes using available statistics; tactical interpretation requires corroborating team-news sources."},
   {name:"get_team_analysis",title:"Team analysis",description:"Team attacking and defensive performance using player and fixture statistics. Supply team_id."},
-  {name:"get_fixture_analysis",title:"Fixture analysis",description:"Fixture difficulty analysis combining official FDR with transparent custom factors. Supply team_id or team_ids."},
+  {name:"get_fixture_analysis",title:"Fixture analysis",description:"Review upcoming fixtures, official difficulty ratings, opponent names and home/away status. Supply team_id or team_ids."},
   {name:"get_fixture_runs",title:"Fixture runs",description:"Compare upcoming fixture schedules for one or more teams. Supply team_ids."},
   {name:"get_disciplinary_risk",title:"Disciplinary risk",description:"Yellow cards, red cards and suspension/availability signals. Optionally supply player_id or team_id."},
   {name:"get_price_predictions",title:"Price predictions",description:"Assess price-change risk using ownership and available transfer data; estimates must be labelled uncertain."},
   {name:"calculate_selling_price",title:"Selling price",description:"Calculate FPL selling value from purchase price and current price. Supply player_id and optionally purchase_price_tenths."},
   {name:"analyse_transfer",title:"Transfer analysis",description:"Evaluate a proposed transfer using player data, fixtures, minutes and budget. Supply transfer_out_id and transfer_in_id."},
-  {name:"find_transfer_targets",title:"Transfer targets",description:"Find replacement candidates by position, budget and performance. Supply player_id or position; optional bank_m."},
+  {name:"find_transfer_targets",title:"Transfer targets",description:"Find replacement candidates by position and budget. Supply player_id with optional bank_m, or position and budget_m."},
   {name:"optimise_squad",title:"Squad optimisation",description:"Evaluate squad composition and identify improvements from a public FPL Team ID. Supply team_id."},
+  {name:"get_gameweek_plan",title:"Upcoming gameweek plan",description:"Combine applicable FPL evidence into a team-specific upcoming-gameweek plan with lineup, bench, captain, transfer options, fixtures, availability, rank, chips and transparent analysis coverage. Supply linked team_id."},
   {name:"recommend_starting_xi",title:"Starting XI",description:"Recommend the strongest legal starting XI from a public FPL Team ID. Supply team_id and optional gameweek."},
   {name:"recommend_captain",title:"Captain recommendation",description:"Rank captain and vice-captain options using expected opportunity, form and fixtures. Supply team_id."},
   {name:"evaluate_transfer_hit",title:"Transfer hit evaluation",description:"Estimate whether a points hit is justified over a stated horizon. Supply transfer_out_id, transfer_in_id and optional hit_cost."},
@@ -106,15 +146,176 @@ const definitions: Array<{name:string; title:string; description:string}> = [
   {name:"get_fpl_community_consensus",title:"FPL community consensus",description:"Summarise FPL analyst opinions from connected/public X and Reddit sources with citations and timestamps. External social-source ingestion is not yet configured."},
   {name:"get_differentials",title:"Differentials",description:"Find low-ownership players with useful minutes, underlying statistics and fixtures. Optional position and limit."},
   {name:"predict_player_points",title:"Player points prediction",description:"Estimate expected FPL points with explicit assumptions and uncertainty. Supply player_id and optional gameweeks."},
-  {name:"analyse_rank_strategy",title:"Rank strategy",description:"Assess risk, ownership and differential strategy for a public FPL manager entry. Supply team_id."}
+  {name:"analyse_rank_strategy",title:"Rank strategy",description:"Assess risk, ownership and differential strategy for a public FPL manager entry. Supply team_id."},
+  {name:"get_my_team",title:"My FPL team",description:"Show a linked FPL team belonging to the authenticated user, with its latest squad snapshot and recent results. Supply team_id if multiple teams are linked."}
 ];
 
-async function execute(name:string,a:any) {
+export const config = { maxDuration: 60 };
+
+async function getMyTeam(userId: string, fplManagerId?: number) {
+  const db = getDb();
+  const managers = await checked<any[]>(
+    db.from("managers").select("id,fpl_manager_id,display_name,created_at")
+      .eq("owner_user_id", userId)
+      .order("created_at", { ascending: true })
+  );
+  const manager = selectLinkedManager(managers, fplManagerId);
+
+  const managerSeason = await checked<any>(
+    db.from("manager_seasons").select("id,season_id,last_synced_at")
+      .eq("manager_id", manager.id).order("last_synced_at", { ascending: false }).limit(1).maybeSingle()
+  );
+  if (!managerSeason) throw new Error("This FPL team has not completed a successful season sync yet.");
+
+  const [results, snapshot] = await Promise.all([
+    checked<any[]>(db.from("gameweek_results").select("*")
+      .eq("manager_season_id", managerSeason.id).order("gameweek", { ascending: false }).limit(5)),
+    checked<any>(db.from("squad_snapshots").select("*")
+      .eq("manager_season_id", managerSeason.id).order("captured_at", { ascending: false }).limit(1).maybeSingle())
+  ]);
+  let squad: any[] = [];
+  if (snapshot) {
+    const snapshotPlayers = await checked<any[]>(
+      db.from("squad_snapshot_players").select("*").eq("snapshot_id", snapshot.id)
+        .order("position_in_squad", { ascending: true })
+    );
+    const seasonPlayerIds = snapshotPlayers.map(row => row.player_season_id);
+    if (seasonPlayerIds.length) {
+      const playerSeasons = await checked<any[]>(
+        db.from("player_seasons").select("id,player_id,fpl_player_id,element_type,team_id,now_cost_tenths,status")
+          .in("id", seasonPlayerIds)
+      );
+      const playerBySeasonId = new Map(playerSeasons.map(row => [row.id, row]));
+      const playerIds = [...new Set(playerSeasons.map(row => row.player_id))];
+      const teamIds = [...new Set(playerSeasons.flatMap(row => row.team_id ? [row.team_id] : []))];
+      const [players, teams] = await Promise.all([
+        playerIds.length ? checked<any[]>(db.from("players").select("id,web_name,first_name,second_name").in("id", playerIds)) : [],
+        teamIds.length ? checked<any[]>(db.from("teams").select("id,name,short_name").in("id", teamIds)) : []
+      ]);
+      const playerById = new Map(players.map(row => [row.id, row]));
+      const teamById = new Map(teams.map(row => [row.id, row]));
+      squad = snapshotPlayers.map(row => {
+        const seasonPlayer = playerBySeasonId.get(row.player_season_id);
+        const player = seasonPlayer ? playerById.get(seasonPlayer.player_id) : null;
+        return {
+          position_in_squad: row.position_in_squad,
+          multiplier: row.multiplier,
+          is_captain: row.is_captain,
+          is_vice_captain: row.is_vice_captain,
+          purchase_price_tenths: row.purchase_price_tenths,
+          selling_price_tenths: row.selling_price_tenths,
+          player: player ? {
+            ...player,
+            element_type: seasonPlayer.element_type,
+            price_m: seasonPlayer.now_cost_tenths / 10,
+            status: seasonPlayer.status,
+            team: seasonPlayer.team_id ? teamById.get(seasonPlayer.team_id) ?? null : null
+          } : null
+        };
+      });
+    }
+  }
+
+  return {
+    manager,
+    season_id: managerSeason.season_id,
+    last_synced_at: managerSeason.last_synced_at,
+    latest_snapshot: snapshot ? {
+      gameweek: snapshot.gameweek,
+      snapshot_type: snapshot.snapshot_type,
+      captured_at: snapshot.captured_at,
+      bank_m: snapshot.bank_tenths === null ? null : snapshot.bank_tenths / 10,
+      team_value_m: snapshot.team_value_tenths === null ? null : snapshot.team_value_tenths / 10,
+      active_chip: snapshot.active_chip,
+      squad
+    } : null,
+    recent_gameweeks: results
+  };
+}
+
+async function execute(name:string,a:any,userId?:string) {
+  if (name === "get_my_team") {
+    if (!userId) throw new Error("Authenticated account identity is unavailable.");
+    return getMyTeam(userId, a.team_id);
+  }
   const b=await base();
   const all=b.elements;
   const fixtures=()=>get<any[]>("fixtures/");
   const find=(id:number)=>{const p=all.find(x=>x.id===id);if(!p)throw new Error(`Unknown player ID ${id}`);return p;};
+  const managerSquad = async (): Promise<{ event: number; squadGameweek: number; result: any; players: Player[] }> => {
+    if (!a.team_id) throw new Error("team_id is required (public FPL Team ID).");
+    const event = a.gameweek ?? nextGameweek(b);
+    if (!event) throw new Error("No current or upcoming gameweek is available.");
+    const { squadGameweek, result } = await loadPicksWithFallback(
+      event,
+      b.events.map(({ id, finished }) => ({ id, finished })),
+      gameweek => entryPicks(a.team_id, gameweek)
+    );
+    const players = result.picks.map((pick: any) => find(pick.element));
+    return { event, squadGameweek, result, players };
+  };
   switch(name) {
+    case "list_players": {
+      const query = String(a.query ?? "").trim().toLowerCase();
+      const pageSize = a.page_size ?? 50;
+      const requestedPage = a.page ?? 1;
+      const filtered = all.filter(player => {
+        const team = b.teams.find(candidate => candidate.id === player.team);
+        const availability = availabilityProbability(player);
+        const matchesQuery = !query
+          || `${player.web_name} ${player.first_name} ${player.second_name} ${team?.name ?? ""} ${team?.short_name ?? ""}`
+            .toLowerCase().includes(query);
+        const matchesPosition = !a.position || player.element_type === positionMap[a.position];
+        const matchesTeam = !a.team_id || player.team === a.team_id;
+        const matchesAvailability = !a.availability_filter
+          || a.availability_filter === "all"
+          || (a.availability_filter === "available" && availability >= 0.75)
+          || (a.availability_filter === "doubtful" && availability > 0 && availability < 0.75)
+          || (a.availability_filter === "unavailable" && availability === 0);
+        const hasSetPieceOrder = Boolean(
+          player.penalties_order
+          || player.corners_and_indirect_freekicks_order
+          || player.direct_freekicks_order
+        );
+        return matchesQuery && matchesPosition && matchesTeam && matchesAvailability
+          && (!a.set_piece_only || hasSetPieceOrder);
+      });
+      const sortBy = a.sort_by ?? "points";
+      const sorters: Record<string, (left: Player, right: Player) => number> = {
+        points: (left, right) => right.total_points - left.total_points,
+        form: (left, right) => num(right.form) - num(left.form),
+        price: (left, right) => right.now_cost - left.now_cost,
+        ownership: (left, right) => num(right.selected_by_percent) - num(left.selected_by_percent),
+        minutes: (left, right) => right.minutes - left.minutes
+      };
+      filtered.sort((left, right) => sorters[sortBy](left, right) || left.id - right.id);
+      const total = filtered.length;
+      const totalPages = Math.max(1, Math.ceil(total / pageSize));
+      const page = Math.min(requestedPage, totalPages);
+      const players = filtered.slice((page - 1) * pageSize, page * pageSize).map(player => ({
+        ...playerCard(player, b),
+        player_id: player.id,
+        team_id: player.team,
+        position_id: player.element_type,
+        expected_goal_involvements: num(player.expected_goal_involvements),
+        expected_goals: num(player.expected_goals),
+        expected_assists: num(player.expected_assists),
+        selected_by_percent: num(player.selected_by_percent),
+        chance_of_playing_next_round: player.chance_of_playing_next_round,
+        availability_probability: availabilityProbability(player),
+        penalties_order: player.penalties_order,
+        corners_and_indirect_freekicks_order: player.corners_and_indirect_freekicks_order,
+        direct_freekicks_order: player.direct_freekicks_order
+      }));
+      return {
+        players,
+        teams: b.teams.map(team => ({ id: team.id, name: team.name, short_name: team.short_name })),
+        page,
+        page_size: pageSize,
+        total,
+        total_pages: totalPages
+      };
+    }
     case "get_player_analysis": {
       if(!a.player_id) throw new Error("player_id is required");
       const {p}=await player(a.player_id);
@@ -128,7 +329,25 @@ async function execute(name:string,a:any) {
     case "get_player_form": {
       if(!a.player_id) throw new Error("player_id is required");
       const s=await get<any>(`element-summary/${a.player_id}/`);
-      return {player:playerCard(find(a.player_id),b),recent_history:s.history?.slice(-(a.gameweeks ?? 5)) ?? []};
+      return {
+        player:playerCard(find(a.player_id),b),
+        recent_history:(s.history?.slice(-(a.gameweeks ?? 5)) ?? []).map((match:any)=>({
+          ...match,
+          opponent:b.teams.find(team=>team.id===match.opponent_team)?.name ?? "Unknown"
+        }))
+      };
+    }
+    case "get_opponent_history": {
+      if (!a.player_id || !a.team_id) throw new Error("player_id and opponent team_id are required.");
+      const summary = await get<any>(`element-summary/${a.player_id}/`);
+      const history = (summary.history ?? []).filter((match: any) => match.opponent_team === a.team_id);
+      return {
+        player: playerCard(find(a.player_id), b),
+        opponent: b.teams.find(team => team.id === a.team_id) ?? null,
+        matches: history.slice(-(a.gameweeks ?? 10)),
+        sample_size: history.length,
+        caveat: "Historical results are descriptive and do not predict the next match."
+      };
     }
     case "get_injury_report": {
       const ps=a.player_id?[find(a.player_id)]:all.filter(p=>!a.team_id||p.team===a.team_id).filter(p=>p.status!=="a"||p.news);
@@ -138,9 +357,53 @@ async function execute(name:string,a:any) {
       const ps=all.filter(p=>(!a.team_id||p.team===a.team_id)&&(p.penalties_order||p.corners_and_indirect_freekicks_order||p.direct_freekicks_order));
       return {players:ps.map(p=>({name:p.web_name,team:b.teams.find(t=>t.id===p.team)?.name,penalties_order:p.penalties_order,corners_and_indirect_freekicks_order:p.corners_and_indirect_freekicks_order,direct_freekicks_order:p.direct_freekicks_order})),note:"Ordering fields are official FPL feed indicators, not a guarantee the player takes the next set piece."};
     }
+    case "get_tactical_roles": {
+      const players = all.filter(p => !a.team_id || p.team === a.team_id)
+        .sort((left, right) => num(right.expected_goal_involvements) - num(left.expected_goal_involvements))
+        .slice(0, a.limit ?? 15);
+      return {
+        players: players.map(p => ({
+          player: playerCard(p, b),
+          starts: p.starts,
+          expected_goal_involvements: num(p.expected_goal_involvements),
+          xgi_per_start: p.starts > 0 ? num(p.expected_goal_involvements) / p.starts : null,
+          creativity: num(p.creativity),
+          threat: num(p.threat),
+          defensive_actions: p.tackles + p.recoveries + p.clearances_blocks_interceptions
+        })),
+        evidence_limit: "The official FPL feed does not identify formation, position on the pitch or tactical role. These are statistical indicators only."
+      };
+    }
     case "get_disciplinary_risk": {
       const ps=a.player_id?[find(a.player_id)]:all.filter(p=>(!a.team_id||p.team===a.team_id)&&(p.yellow_cards||p.red_cards));
       return {players:ps.map(p=>({name:p.web_name,yellow_cards:p.yellow_cards,red_cards:p.red_cards,status:p.status,news:p.news}))};
+    }
+    case "get_price_predictions": {
+      const candidates = a.player_id ? [find(a.player_id)] : all
+        .filter(p => !a.team_id || p.team === a.team_id)
+        .sort((left, right) =>
+          Math.abs((right.transfers_in_event ?? 0) - (right.transfers_out_event ?? 0))
+          - Math.abs((left.transfers_in_event ?? 0) - (left.transfers_out_event ?? 0)))
+        .slice(0, a.limit ?? 15);
+      return {
+        players: candidates.map(p => {
+          const transfersIn = p.transfers_in_event ?? 0;
+          const transfersOut = p.transfers_out_event ?? 0;
+          const netTransfers = transfersIn - transfersOut;
+          return {
+            player: playerCard(p, b),
+            current_event_transfers_in: transfersIn,
+            current_event_transfers_out: transfersOut,
+            current_event_net_transfers: netTransfers,
+            current_event_price_change_tenths: p.cost_change_event ?? null,
+            season_price_change_tenths: p.cost_change_start ?? null,
+            transfer_pressure: netTransfers > 0 ? "upward" : netTransfers < 0 ? "downward" : "balanced",
+            predicted_price_change_tenths: null,
+            confidence: "Not modelled"
+          };
+        }),
+        caveat: "Transfer volume is a directional signal only. The official feed does not expose the price-change threshold, so no price-change forecast is claimed."
+      };
     }
     case "get_team_analysis": {
       if(!a.team_id) throw new Error("team_id is required");
@@ -150,15 +413,80 @@ async function execute(name:string,a:any) {
     case "get_fixture_analysis":
     case "get_fixture_runs":
     case "get_blank_double_gameweeks": {
-      const fs=await fixtures();
-      if(name==="get_blank_double_gameweeks") {
-        const counts=new Map<number,number>(); for(const f of fs) if(f.event) counts.set(f.event,(counts.get(f.event)??0)+1);
-        const teams=b.teams.map(t=>({team:t.name,by_gameweek:fs.filter(f=>f.team_h===t.id||f.team_a===t.id).reduce((m:any,f)=>{if(f.event)(m[f.event]??=[]).push({opponent:b.teams.find(x=>x.id===(f.team_h===t.id?f.team_a:f.team_h))?.name,home:f.team_h===t.id});return m;},{})}));
-        return {gameweeks:Array.from(counts.entries()).sort((x,y)=>x[0]-y[0]).map(([gameweek,fixture_count])=>({gameweek,fixture_count})),teams,interpretation:"A team's missing fixture in a gameweek with other scheduled matches indicates a likely blank; multiple fixtures indicate a double."};
+      const fs = await fixtures();
+      if (name === "get_blank_double_gameweeks") {
+        const counts = new Map<number, number>();
+        for (const fixture of fs) {
+          if (fixture.event) counts.set(fixture.event, (counts.get(fixture.event) ?? 0) + 1);
+        }
+        const teams = b.teams.map(team => ({
+          team: team.name,
+          by_gameweek: fs.filter(f => f.team_h === team.id || f.team_a === team.id)
+            .reduce((matches: Record<number, unknown[]>, fixture) => {
+              if (fixture.event) {
+                (matches[fixture.event] ??= []).push({
+                  opponent: b.teams.find(other => other.id === (fixture.team_h === team.id ? fixture.team_a : fixture.team_h))?.name,
+                  home: fixture.team_h === team.id
+                });
+              }
+              return matches;
+            }, {})
+        }));
+        return {
+          gameweeks: Array.from(counts.entries()).sort((left, right) => left[0] - right[0])
+            .map(([gameweek, fixture_count]) => ({ gameweek, fixture_count })),
+          teams,
+          interpretation: "A team's missing fixture in a gameweek with other scheduled matches indicates a likely blank; multiple fixtures indicate a double."
+        };
       }
-      const ids=a.team_ids??(a.team_id?[a.team_id]:[]);
-      if(!ids.length) throw new Error("Supply team_id or team_ids.");
-      return {teams:ids.map((id:number)=>({team:b.teams.find(t=>t.id===id),fixtures:fs.filter(f=>(f.team_h===id||f.team_a===id)&&f.event>=((b.events.find(e=>e.is_current)?.id??1))).slice(0, name==="get_fixture_runs"?6:3).map(f=>({...f,opponent:b.teams.find(t=>t.id===(f.team_h===id?f.team_a:f.team_h))?.name,home:f.team_h===id}))}))};
+      const ids = a.team_ids ?? (a.team_id ? [a.team_id] : []);
+      if (!ids.length) throw new Error("Supply team_id or team_ids.");
+      const start = nextGameweek(b) ?? 1;
+      const limit = name === "get_fixture_runs" ? 6 : 3;
+      return {
+        teams: ids.map((id: number) => ({
+          team: b.teams.find(team => team.id === id),
+          fixtures: fs.filter(fixture => (fixture.team_h === id || fixture.team_a === id)
+            && fixture.event !== null && fixture.event >= start)
+            .slice(0, limit)
+            .map(fixture => ({
+              ...fixture,
+              opponent: b.teams.find(team => team.id === (fixture.team_h === id ? fixture.team_a : fixture.team_h))?.name,
+              home: fixture.team_h === id
+            }))
+        }))
+      };
+    }
+    case "analyse_transfer": {
+      if (!a.transfer_out_id || !a.transfer_in_id) {
+        throw new Error("transfer_out_id and transfer_in_id are required.");
+      }
+      const outgoing = find(a.transfer_out_id);
+      const incoming = find(a.transfer_in_id);
+      if (outgoing.element_type !== incoming.element_type) {
+        throw new Error("A transfer must replace a player with another player in the same FPL position.");
+      }
+      const horizon = a.gameweeks ?? 5;
+      const outgoingScore = selectionScore(outgoing);
+      const incomingScore = selectionScore(incoming);
+      const priceDeltaTenths = incoming.now_cost - outgoing.now_cost;
+      return {
+        outgoing: playerCard(outgoing, b),
+        incoming: playerCard(incoming, b),
+        horizon_gameweeks: horizon,
+        season_performance_delta_per_gameweek: num(incoming.points_per_game) - num(outgoing.points_per_game),
+        availability_adjusted_delta_per_gameweek: incomingScore - outgoingScore,
+        illustrative_points_delta_over_horizon: (incomingScore - outgoingScore) * horizon,
+        price_delta_m: priceDeltaTenths / 10,
+        approximate_budget_m: a.bank_m === undefined ? null : a.bank_m + outgoing.now_cost / 10,
+        affordable_at_current_prices: a.bank_m === undefined ? null : priceDeltaTenths <= a.bank_m * 10,
+        upcoming_fixtures: {
+          outgoing: await upcomingFixtures(outgoing.team, horizon),
+          incoming: await upcomingFixtures(incoming.team, horizon)
+        },
+        method: "Season points per game adjusted for minutes coverage and FPL availability, held constant across the selected horizon.",
+        caveat: "This is a transparent comparison, not a calibrated forecast. It does not model future opponent strength, role changes or price movement."
+      };
     }
     case "get_differentials": {
       return {players:all.filter(p=>(!a.position||p.element_type===positionMap[a.position])&&num(p.selected_by_percent)<=10&&p.minutes>=180).sort((x,y)=>y.total_points-x.total_points).slice(0,a.limit??15).map(p=>playerCard(p,b)),ownership_threshold_pct:10};
@@ -168,32 +496,586 @@ async function execute(name:string,a:any) {
       const positionMap: Record<string,number> = {goalkeeper:1,defender:2,midfielder:3,forward:4};
       const positionId=source?.element_type??(a.position ? positionMap[a.position] : undefined);
       if(!positionId) throw new Error("Supply player_id or position.");
-      const budget=(source?.now_cost??300)+(a.bank_m??0)*10;
-      return {targets:all.filter(p=>p.element_type===positionId&&p.now_cost<=budget&&p.minutes>=90).sort((x,y)=>y.total_points-x.total_points).slice(0,a.limit??15).map(p=>playerCard(p,b)),budget_m:budget/10,note:"Ranked by season points; fixture and minutes-adjusted projections are not yet applied."};
+      if (!source && a.budget_m === undefined) {
+        throw new Error("Supply budget_m when searching by position without a source player.");
+      }
+      const budget = source
+        ? source.now_cost + (a.bank_m ?? 0) * 10
+        : Math.round(a.budget_m * 10);
+      return {
+        targets:all.filter(p=>p.element_type===positionId&&p.now_cost<=budget&&p.minutes>=90)
+          .sort((x,y)=>selectionScore(y)-selectionScore(x))
+          .slice(0,a.limit??15)
+          .map(p=>({...playerCard(p,b),availability_adjusted_score:selectionScore(p)})),
+        budget_m:budget/10,
+        note:"Ranked by season points per game adjusted for minutes coverage and current FPL availability. A source player's current price is used as its selling-price proxy; fixture difficulty is not included."
+      };
+    }
+    case "get_gameweek_plan": {
+      if (!userId) throw new Error("Sign in and link this FPL team before requesting a gameweek plan.");
+      if (!a.team_id) throw new Error("team_id is required.");
+      await getMyTeam(userId, a.team_id);
+      const { event, squadGameweek, result, players } = await managerSquad();
+      const [entry, history, fixtureRows] = await Promise.all([
+        get<any>(`entry/${a.team_id}/`),
+        get<any>(`entry/${a.team_id}/history/`),
+        fixtures()
+      ]);
+      const targetFixtures = fixtureRows.filter(fixture => fixture.event === event);
+      const fixturesForTeam = (teamId: number, throughGameweek = event + 2) => fixtureRows
+        .filter(fixture => fixture.event !== null
+          && fixture.event >= event
+          && fixture.event <= throughGameweek
+          && (fixture.team_h === teamId || fixture.team_a === teamId))
+        .sort((left, right) => left.event - right.event
+          || String(left.kickoff_time).localeCompare(String(right.kickoff_time)))
+        .map(fixture => {
+          const home = fixture.team_h === teamId;
+          const opponentId = home ? fixture.team_a : fixture.team_h;
+          return {
+            gameweek: fixture.event,
+            opponent: b.teams.find(team => team.id === opponentId)?.name ?? "Unknown",
+            opponent_id: opponentId,
+            home,
+            difficulty: home ? fixture.team_h_difficulty : fixture.team_a_difficulty,
+            kickoff_time: fixture.kickoff_time,
+            finished: fixture.finished
+          };
+        });
+      const fixtureEase = (teamId: number) => {
+        const teamFixtures = targetFixtures.filter(fixture =>
+          fixture.team_h === teamId || fixture.team_a === teamId
+        );
+        if (!teamFixtures.length) return 0;
+        const ease = teamFixtures.reduce((sum, fixture) => {
+          const difficulty = fixture.team_h === teamId
+            ? fixture.team_h_difficulty
+            : fixture.team_a_difficulty;
+          return sum + Math.max(0, Math.min(1, (6 - num(difficulty)) / 5));
+        }, 0) / teamFixtures.length;
+        return Math.min(1, ease * teamFixtures.length);
+      };
+      const setPieceInvolvement = (player: Player) => Math.min(1,
+        (player.penalties_order === 1 ? 0.6 : player.penalties_order ? 0.3 : 0)
+        + (player.corners_and_indirect_freekicks_order === 1 ? 0.25
+          : player.corners_and_indirect_freekicks_order ? 0.1 : 0)
+        + (player.direct_freekicks_order === 1 ? 0.25
+          : player.direct_freekicks_order ? 0.1 : 0)
+      );
+      const scores = scoreGameweekPlayers(all.map(player => ({
+        id: player.id,
+        points_per_game: num(player.points_per_game),
+        form: num(player.form),
+        expected_goal_involvements_per_start: player.starts > 0
+          ? num(player.expected_goal_involvements) / player.starts
+          : 0,
+        fixture_ease: fixtureEase(player.team),
+        set_piece_involvement: setPieceInvolvement(player),
+        availability: availabilityProbability(player),
+        minutes: player.minutes
+      })));
+      const scoreFor = (player: Player) => scores.get(player.id)?.score ?? 0;
+      const scoreComponentsFor = (player: Player) => scores.get(player.id)?.components ?? null;
+      const describe = (player: Player) => ({
+        player: playerCard(player, b),
+        recommendation_score: scoreFor(player),
+        score_components: scoreComponentsFor(player),
+        availability_probability: availabilityProbability(player),
+        expected_goal_involvements_per_start: player.starts > 0
+          ? num(player.expected_goal_involvements) / player.starts
+          : 0,
+        target_gameweek_fixtures: fixturesForTeam(player.team, event),
+        set_piece_involvement: setPieceInvolvement(player),
+        yellow_cards: player.yellow_cards,
+        red_cards: player.red_cards
+      });
+      const selection = chooseStartingXI(players, scoreFor);
+      if (!selection) throw new Error("The linked squad cannot form a legal FPL starting XI.");
+      const captainCandidates = selection.lineup.slice().sort((left, right) =>
+        scoreFor(right) - scoreFor(left) || num(right.form) - num(left.form)
+      ).slice(0, 5);
+      const selectedIds = new Set(players.map(player => player.id));
+      const bankTenths = Number(result.entry_history?.bank);
+      const transferSuggestions = Number.isFinite(bankTenths)
+        ? result.picks.flatMap((pick: any) => {
+          const outgoing = find(pick.element);
+          const sellingTenths = Number(pick.selling_price
+            ?? sellingPriceTenths(Number(pick.purchase_price ?? outgoing.now_cost), outgoing.now_cost));
+          const budgetTenths = sellingTenths + bankTenths;
+          const target = all
+            .filter(player => !selectedIds.has(player.id)
+              && player.element_type === outgoing.element_type
+              && player.now_cost <= budgetTenths
+              && availabilityProbability(player) > 0)
+            .sort((left, right) => scoreFor(right) - scoreFor(left))[0];
+          if (!target || scoreFor(target) <= scoreFor(outgoing)) return [];
+          const netTransfers = (target.transfers_in_event ?? 0) - (target.transfers_out_event ?? 0);
+          return [{
+            outgoing: playerCard(outgoing, b),
+            incoming: playerCard(target, b),
+            selling_price_m: sellingTenths / 10,
+            available_budget_m: budgetTenths / 10,
+            score_gain: Math.round((scoreFor(target) - scoreFor(outgoing)) * 10) / 10,
+            incoming_score: scoreFor(target),
+            target_fixtures: fixturesForTeam(target.team, event),
+            price_pressure: netTransfers > 0 ? "upward" : netTransfers < 0 ? "downward" : "balanced",
+            ownership_pct: num(target.selected_by_percent)
+          }];
+        }).sort((left: any, right: any) => right.score_gain - left.score_gain)
+          .filter((recommendation: any, index: number, recommendations: any[]) =>
+            recommendations.findIndex(candidate => candidate.incoming.id === recommendation.incoming.id) === index
+          ).slice(0, 5)
+        : [];
+      const futureGameweeks = b.events
+        .filter(gameweek => gameweek.id >= event && !gameweek.finished)
+        .slice(0, 3)
+        .map(gameweek => {
+          const gameweekFixtures = fixtureRows.filter(fixture => fixture.event === gameweek.id);
+          const counts = new Map<number, number>();
+          for (const fixture of gameweekFixtures) {
+            counts.set(fixture.team_h, (counts.get(fixture.team_h) ?? 0) + 1);
+            counts.set(fixture.team_a, (counts.get(fixture.team_a) ?? 0) + 1);
+          }
+          return {
+            gameweek: gameweek.id,
+            fixtures: players.map(player => ({
+              team: b.teams.find(team => team.id === player.team)?.name ?? "Unknown",
+              player: player.web_name,
+              fixture_count: counts.get(player.team) ?? 0
+            })).filter((item, index, entries) =>
+              entries.findIndex(candidate => candidate.team === item.team) === index
+            )
+          };
+        });
+      const usedChips = (history.chips ?? []).map((chip: any) => ({
+        chip: chip.name,
+        gameweek: chip.event
+      }));
+      const squadTeamIds = [...new Set(players.map(player => player.team))];
+      const squadFixtures = squadTeamIds.flatMap(teamId => {
+        const team = b.teams.find(candidate => candidate.id === teamId);
+        return fixturesForTeam(teamId).map(fixture => ({
+          team: team?.name ?? "Unknown",
+          team_id: teamId,
+          ...fixture
+        }));
+      });
+      const injuryWatch = players.filter(player => player.status !== "a"
+        || (player.chance_of_playing_next_round !== null
+          && player.chance_of_playing_next_round < 100)
+        || Boolean(player.news)).map(player => ({
+        player: playerCard(player, b),
+        status: player.status,
+        chance_of_playing_next_round: player.chance_of_playing_next_round,
+        news: player.news,
+        yellow_cards: player.yellow_cards,
+        red_cards: player.red_cards
+      }));
+      const setPiecePlayers = players.filter(player => setPieceInvolvement(player) > 0)
+        .map(player => ({
+          player: playerCard(player, b),
+          penalties_order: player.penalties_order,
+          corners_and_indirect_freekicks_order: player.corners_and_indirect_freekicks_order,
+          direct_freekicks_order: player.direct_freekicks_order
+        }));
+      const differentialOptions = players.filter(player => num(player.selected_by_percent) <= 10)
+        .sort((left, right) => scoreFor(right) - scoreFor(left))
+        .map(describe);
+      const coverage = {
+        applied: [
+          { tool: "get_my_team", reason: "Confirmed this team belongs to the signed-in account." },
+          { tool: "get_player_analysis", reason: "Used current player output, minutes, availability and underlying FPL statistics." },
+          { tool: "compare_players", reason: "Compared the available player pool using one consistent gameweek score." },
+          { tool: "get_player_form", reason: "Recent FPL form is a weighted scoring component." },
+          { tool: "get_injury_report", reason: "Availability and news reduce the score and populate the risk watch." },
+          { tool: "get_set_piece_takers", reason: "Published set-piece orders contribute a small score component." },
+          { tool: "get_tactical_roles", reason: "Expected goal involvements per start are used as an attacking-role signal." },
+          { tool: "get_fixture_analysis", reason: "The target game's official difficulty and home/away fixture data affect the score." },
+          { tool: "get_fixture_runs", reason: "The next three gameweeks' squad-team fixtures are shown for planning context." },
+          { tool: "get_disciplinary_risk", reason: "Card totals are surfaced beside availability/news risks." },
+          { tool: "get_price_predictions", reason: "Current transfer pressure is shown for incoming transfer options; it is not treated as a certain price prediction." },
+          { tool: "calculate_selling_price", reason: "FPL selling prices and bank determine transfer affordability." },
+          { tool: "analyse_transfer", reason: "Outgoing and incoming players are compared by score gain and target fixtures." },
+          { tool: "find_transfer_targets", reason: "Replacement options are restricted by position, budget and availability." },
+          { tool: "optimise_squad", reason: "The linked squad is fitted to a legal XI and transfer alternatives are ranked." },
+          { tool: "recommend_starting_xi", reason: "The selected XI maximizes the gameweek-specific score under FPL formation rules." },
+          { tool: "recommend_captain", reason: "Captain and vice-captain are selected from the recommended XI." },
+          { tool: "analyse_chip_strategy", reason: "Chip history and upcoming blank/double fixture counts are included." },
+          { tool: "get_blank_double_gameweeks", reason: "Blank and double fixture counts are included for the squad's next three gameweeks." },
+          { tool: "get_differentials", reason: "Low-ownership squad players and incoming options are identified." },
+          { tool: "predict_player_points", reason: "Season points per game is a baseline input; the composite score is not a calibrated points forecast." },
+          { tool: "analyse_rank_strategy", reason: "Current rank, saved captain and low-ownership squad options are returned." }
+        ],
+        not_applicable: [
+          { tool: "list_players", reason: "The planner reads the complete official player pool directly; pagination and filters are reserved for the player-directory interface." },
+          { tool: "get_opponent_history", reason: "Historical head-to-head results are descriptive and are not used to predict this gameweek." },
+          { tool: "get_team_analysis", reason: "Club-wide season totals are not needed to select this manager's players." },
+          { tool: "evaluate_transfer_hit", reason: "The FPL picks response does not provide free-transfer availability here; the plan does not recommend taking a hit." }
+        ],
+        unavailable: [
+          { tool: "get_fpl_community_consensus", reason: "External community-source ingestion and citation storage are not configured." }
+        ]
+      };
+      const describedById = new Map(players.map(player => [player.id, describe(player)]));
+      const savedCaptainPick = result.picks.find((pick: any) => pick.is_captain);
+      const savedCaptain = savedCaptainPick
+        ? players.find(player => player.id === savedCaptainPick.element)
+        : undefined;
+      return {
+        team_id: a.team_id,
+        gameweek: event,
+        squad_gameweek: squadGameweek,
+        manager: entry.name ?? null,
+        rank: entry.summary_overall_rank ?? null,
+        overall_points: entry.summary_overall_points ?? null,
+        bank_m: Number.isFinite(bankTenths) ? bankTenths / 10 : null,
+        formation: selection.formation,
+        score_method: "Relative 0-100 index: season output 35%, recent form 20%, attacking involvement 20%, target-gameweek fixture ease 15%, set-piece involvement 10%; availability and minutes reliability multiply the score. It is not a points forecast.",
+        score_weights: gameweekScoreWeights,
+        captain: {
+          player: describe(captainCandidates[0]),
+          vice_captain: captainCandidates[1] ? describe(captainCandidates[1]) : null,
+          shortlist: captainCandidates.map(player => describe(player))
+        },
+        starting_xi: selection.lineup.map(player => describedById.get(player.id)),
+        bench: selection.bench.map(player => describedById.get(player.id)),
+        transfers: {
+          suggestions: transferSuggestions,
+          policy: "One-transfer alternatives only. The plan does not assume a free transfer count or recommend taking a points hit."
+        },
+        all_target_fixtures: targetFixtures.map(fixture => ({
+          gameweek: fixture.event,
+          home_team: b.teams.find(team => team.id === fixture.team_h)?.name ?? "Unknown",
+          away_team: b.teams.find(team => team.id === fixture.team_a)?.name ?? "Unknown",
+          home_team_id: fixture.team_h,
+          away_team_id: fixture.team_a,
+          home_difficulty: fixture.team_h_difficulty,
+          away_difficulty: fixture.team_a_difficulty,
+          kickoff_time: fixture.kickoff_time,
+          finished: fixture.finished
+        })),
+        fixtures: squadFixtures,
+        form: players.map(describe).sort((left, right) =>
+          num(right.player.form) - num(left.player.form)
+        ),
+        injury_watch: injuryWatch,
+        set_piece_takers: setPiecePlayers,
+        rank_context: {
+          overall_rank: entry.summary_overall_rank ?? null,
+          overall_points: entry.summary_overall_points ?? null,
+          saved_captain: savedCaptain ? playerCard(savedCaptain, b) : null,
+          low_ownership_options: differentialOptions
+        },
+        chips: {
+          active_chip: result.active_chip ?? null,
+          used_chips: usedChips,
+          upcoming_fixture_counts: futureGameweeks
+        },
+        evidence_coverage: coverage,
+        notes: [
+          squadGameweek === event
+            ? `The GW${event} FPL picks were available and used as the squad baseline.`
+            : `GW${event} picks are not available yet; GW${squadGameweek} is used only as the squad baseline.`,
+          Number.isFinite(bankTenths)
+            ? "Transfer alternatives use the current bank and FPL selling value."
+            : "No usable bank value was returned, so transfer suggestions are omitted."
+        ]
+      };
+    }
+    case "optimise_squad": {
+      const { event, squadGameweek, result, players } = await managerSquad();
+      const selected = new Set(players.map(player => player.id));
+      const reportedBank = result.entry_history?.bank;
+      const bankTenths = a.bank_m === undefined ? Number(reportedBank) : Math.round(a.bank_m * 10);
+      if ((a.bank_m === undefined && (reportedBank === null || reportedBank === undefined))
+        || !Number.isFinite(bankTenths) || bankTenths < 0) {
+        throw new Error("The FPL API did not provide a valid bank balance; supply bank_m explicitly.");
+      }
+      const recommendations = result.picks.flatMap((pick: any) => {
+        const outgoing = find(pick.element);
+        const sellingPrice = Number(pick.selling_price ?? outgoing.now_cost);
+        const budget = sellingPrice + bankTenths;
+        const target = all
+          .filter(player => !selected.has(player.id)
+            && player.element_type === outgoing.element_type
+            && player.now_cost <= budget)
+          .sort((left, right) => selectionScore(right) - selectionScore(left))[0];
+        if (!target) return [];
+        const scoreDelta = selectionScore(target) - selectionScore(outgoing);
+        if (scoreDelta <= 0) return [];
+        return [{
+          outgoing: playerCard(outgoing, b),
+          incoming: playerCard(target, b),
+          selling_price_m: sellingPrice / 10,
+          available_budget_m: budget / 10,
+          availability_adjusted_score_delta: scoreDelta
+        }];
+      }).sort((left: any, right: any) => right.availability_adjusted_score_delta - left.availability_adjusted_score_delta);
+      return {
+        team_id: a.team_id,
+        gameweek: event,
+        squad_gameweek: squadGameweek,
+        bank_m: bankTenths / 10,
+        suggested_replacements: recommendations.slice(0, a.limit ?? 5),
+        method: "Independent one-transfer replacements ranked by current availability-adjusted points-per-game score and affordable selling value.",
+        caveat: `${squadBasisNote(event, squadGameweek)}Suggestions are not jointly budget-optimised, do not account for transfer hits, and are not a calibrated points forecast.`
+      };
+    }
+    case "recommend_starting_xi": {
+      const { event, squadGameweek, result, players } = await managerSquad();
+      const selection = chooseStartingXI(players);
+      if (!selection) throw new Error("The FPL API returned a squad that cannot form a legal starting XI.");
+      const picksById = new Map(result.picks.map((pick: any) => [pick.element, pick]));
+      const describe = (squad: Player[]) => squad.map(p => ({
+        player: playerCard(p, b),
+        availability_adjusted_score: selectionScore(p),
+        captain: Boolean((picksById.get(p.id) as any)?.is_captain),
+        vice_captain: Boolean((picksById.get(p.id) as any)?.is_vice_captain)
+      }));
+      return {
+        team_id: a.team_id,
+        gameweek: event,
+        squad_gameweek: squadGameweek,
+        formation: selection.formation,
+        starting_xi: describe(selection.lineup),
+        bench: describe(selection.bench),
+        selection_score: selection.score,
+        method: "Maximises the sum of season points per game adjusted for minutes played and the FPL availability field, subject to legal FPL formations.",
+        caveat: `${squadBasisNote(event, squadGameweek)}This is a selection heuristic, not an expected-points model. It does not use predicted lineups or late team news.`
+      };
+    }
+    case "recommend_captain": {
+      const { event, squadGameweek, players } = await managerSquad();
+      const selection = chooseStartingXI(players);
+      if (!selection) throw new Error("The FPL API returned a squad that cannot form a legal starting XI.");
+      const ranked = selection.lineup.slice().sort((left, right) =>
+        selectionScore(right) - selectionScore(left) || num(right.form) - num(left.form));
+      const candidates = await Promise.all(ranked.slice(0, 5).map(async (p, index) => ({
+        rank: index + 1,
+        player: playerCard(p, b),
+        availability_adjusted_score: selectionScore(p),
+        expected_goal_involvements: num(p.expected_goal_involvements),
+        upcoming_fixtures: await upcomingFixtures(p.team, 1, event)
+      })));
+      return {
+        team_id: a.team_id,
+        gameweek: event,
+        squad_gameweek: squadGameweek,
+        candidates,
+        method: "Ranks the legal starting XI by availability-adjusted season points per game; form breaks ties.",
+        caveat: `${squadBasisNote(event, squadGameweek)}The FPL API does not provide calibrated next-match points. This ranking is not a prediction.`
+      };
+    }
+    case "evaluate_transfer_hit": {
+      if (!a.transfer_out_id || !a.transfer_in_id) {
+        throw new Error("transfer_out_id and transfer_in_id are required.");
+      }
+      const outgoing = find(a.transfer_out_id);
+      const incoming = find(a.transfer_in_id);
+      if (outgoing.element_type !== incoming.element_type) {
+        throw new Error("A transfer must replace a player with another player in the same FPL position.");
+      }
+      const horizon = a.gameweeks ?? 5;
+      const hitCost = a.hit_cost ?? 4;
+      const perGameweek = selectionScore(incoming) - selectionScore(outgoing);
+      const breakEvenGameweeks = perGameweek > 0 ? hitCost / perGameweek : null;
+      const illustrativeNet = perGameweek * horizon - hitCost;
+      return {
+        outgoing: playerCard(outgoing, b),
+        incoming: playerCard(incoming, b),
+        hit_cost_points: hitCost,
+        horizon_gameweeks: horizon,
+        availability_adjusted_delta_per_gameweek: perGameweek,
+        break_even_gameweeks: breakEvenGameweeks,
+        illustrative_net_points_after_hit: illustrativeNet,
+        decision_signal: illustrativeNet > 0 ? "positive_under_assumptions" : "negative_under_assumptions",
+        method: "Assumes the current availability-adjusted points-per-game difference remains constant for the selected horizon.",
+        caveat: "This is a sensitivity estimate, not a forecast. It excludes captaincy, fixtures, price changes and uncertainty."
+      };
+    }
+    case "analyse_chip_strategy": {
+      const { event, squadGameweek, result, players } = await managerSquad();
+      const history = await get<any>(`entry/${a.team_id}/history/`);
+      const apiChipName: Record<string, string> = {
+        wildcard: "wildcard",
+        free_hit: "freehit",
+        bench_boost: "bboost",
+        triple_captain: "3xc"
+      };
+      const usedChips = (history.chips ?? []).map((chip: any) => ({
+        chip: chip.name,
+        gameweek: chip.event
+      }));
+      const requestedApiChip = a.chip ? apiChipName[a.chip] : null;
+      const alreadyUsed = requestedApiChip
+        ? usedChips.some((chip: any) => chip.chip === requestedApiChip)
+        : null;
+      const ranked = players.slice().sort((left, right) => selectionScore(right) - selectionScore(left));
+      const bench: Player[] = result.picks
+        .filter((pick: any) => pick.position > 11)
+        .map((pick: any) => find(pick.element));
+      let chipContext: Record<string, unknown> = {};
+      if (a.chip === "bench_boost") {
+        chipContext = {
+          bench_players: bench.map(p => ({ player: playerCard(p, b), availability_adjusted_score: selectionScore(p) })),
+          bench_score_sum: bench.reduce((sum, p) => sum + selectionScore(p), 0)
+        };
+      } else if (a.chip === "triple_captain") {
+        chipContext = {
+          captain_candidates: ranked.slice(0, 3).map(p => ({
+            player: playerCard(p, b),
+            availability_adjusted_score: selectionScore(p),
+            expected_goal_involvements: num(p.expected_goal_involvements)
+          }))
+        };
+      } else if (a.chip === "free_hit" || a.chip === "wildcard") {
+        const fixtureCounts = await fixtures();
+        const nextGameweekId = nextGameweek(b) ?? event;
+        const teamFixtureCounts = new Map<number, number>();
+        for (const fixture of fixtureCounts) {
+          if (fixture.event !== null && fixture.event >= nextGameweekId && fixture.event < nextGameweekId + 3) {
+            teamFixtureCounts.set(fixture.team_h, (teamFixtureCounts.get(fixture.team_h) ?? 0) + 1);
+            teamFixtureCounts.set(fixture.team_a, (teamFixtureCounts.get(fixture.team_a) ?? 0) + 1);
+          }
+        }
+        chipContext = {
+          squad_fixture_counts_next_three_gameweeks: players.map(p => ({
+            player: p.web_name,
+            team: b.teams.find(team => team.id === p.team)?.name,
+            fixtures: teamFixtureCounts.get(p.team) ?? 0
+          })),
+          lowest_scoring_squad_assets: ranked.slice(-5).map(p => ({
+            player: playerCard(p, b),
+            availability_adjusted_score: selectionScore(p)
+          }))
+        };
+      }
+      return {
+        team_id: a.team_id,
+        gameweek: event,
+        squad_gameweek: squadGameweek,
+        requested_chip: a.chip ?? null,
+        active_chip: result.active_chip ?? null,
+        requested_chip_already_used: alreadyUsed,
+        used_chips: usedChips,
+        context: chipContext,
+        caveat: `${squadBasisNote(event, squadGameweek)}Chip timing is not forecast. Review the supplied availability, squad and fixture evidence; blank/double gameweeks can still change.`
+      };
+    }
+    case "analyse_rank_strategy": {
+      const { event, squadGameweek, result, players } = await managerSquad();
+      const entry = await get<any>(`entry/${a.team_id}/`);
+      const captainPick = result.picks.find((pick: any) => pick.is_captain);
+      const captain = captainPick ? find(captainPick.element) : null;
+      const differentials = players
+        .filter(p => num(p.selected_by_percent) <= 10)
+        .sort((left, right) => selectionScore(right) - selectionScore(left));
+      return {
+        team_id: a.team_id,
+        gameweek: event,
+        squad_gameweek: squadGameweek,
+        overall_rank: entry.summary_overall_rank ?? null,
+        overall_points: entry.summary_overall_points ?? null,
+        current_gameweek_rank: result.entry_history?.rank ?? null,
+        captain: captain ? {
+          player: playerCard(captain, b),
+          ownership_pct: num(captain.selected_by_percent),
+          availability_adjusted_score: selectionScore(captain)
+        } : null,
+        low_ownership_squad_options: differentials.slice(0, 5).map(p => ({
+          player: playerCard(p, b),
+          availability_adjusted_score: selectionScore(p)
+        })),
+        method: "Reports public FPL rank and selected-player ownership; low ownership is defined here as at most 10%.",
+        caveat: `${squadBasisNote(event, squadGameweek)}This is descriptive evidence, not personalised rank-progression modelling or a guarantee of rank gain.`
+      };
     }
     case "predict_player_points": {
       if(!a.player_id) throw new Error("player_id is required");
       const p=find(a.player_id); const baseline=num(p.points_per_game);
-      return {player:playerCard(p,b),baseline_points_per_game:baseline,estimate_next_gameweek:baseline,method:"Season points per game baseline only",confidence:"Low",warning:"This is not yet the Cortex predictive model. It does not adjust for expected minutes, opponent, role, injuries or uncertainty."};
+      const adjusted = selectionScore(p);
+      const horizon = a.gameweeks ?? 1;
+      return {
+        player:playerCard(p,b),
+        baseline_points_per_game:baseline,
+        availability_adjusted_points_per_game:adjusted,
+        estimate_next_gameweek:adjusted,
+        illustrative_total_over_horizon:adjusted * horizon,
+        horizon_gameweeks:horizon,
+        method:"Season points per game adjusted by minutes coverage and the published FPL availability percentage.",
+        confidence:"Low",
+        warning:"This is a transparent baseline, not the Cortex predictive model. It does not adjust for opponent, role, expected line-up or statistical uncertainty."
+      };
     }
     case "calculate_selling_price": {
       if(!a.player_id) throw new Error("player_id is required");
       const p=find(a.player_id); const purchase=a.purchase_price_tenths;
       if(typeof purchase!=="number") throw new Error("purchase_price_tenths is required (e.g. 75 for £7.5m).");
-      const gain=p.now_cost-purchase;
-      return {player:p.web_name,current_price_m:p.now_cost/10,purchase_price_m:purchase/10,selling_price_tenths:purchase+Math.floor(Math.max(0,gain)/2),selling_price_m:(purchase+Math.floor(Math.max(0,gain)/2))/10,rule:"FPL returns half of a price rise, rounded down to the nearest £0.1m."};
+      const sellingPrice = sellingPriceTenths(purchase, p.now_cost);
+      return {player:p.web_name,current_price_m:p.now_cost/10,purchase_price_m:purchase/10,selling_price_tenths:sellingPrice,selling_price_m:sellingPrice/10,rule:"A price rise is shared 50/50 and rounded down to £0.1m; a price fall is borne in full."};
     }
+    case "get_fpl_community_consensus":
+      return {
+        status: "unavailable",
+        tool: name,
+        reason: "External community-source ingestion and citation storage are not configured; no consensus is generated."
+      };
     default:
-      return {status:"module_not_implemented",tool:name,required_inputs:a,available_data:"Official FPL bootstrap, fixtures and player-summary endpoints",message:"This tool is registered in the agreed Cortex interface, but its analysis module is not implemented yet. It will not fabricate data. It will be enabled after the relevant data source and tested logic are added."};
+      throw new Error(`No implementation is registered for MCP tool "${name}".`);
   }
 }
 
 const handler=createMcpHandler((server)=>{
   for(const d of definitions) {
-    server.registerTool(d.name,{title:d.title,description:d.description,inputSchema:common},async(args:any)=>{
-      try { return output(await execute(d.name,args)); }
+    server.registerTool(d.name,{title:d.title,description:d.description,inputSchema:common},async(args:any,extra:any)=>{
+      let outcome = "error";
+      try {
+        const userId = extra.http?.authInfo?.extra?.userId;
+        const result = await execute(d.name,args,typeof userId === "string" ? userId : undefined);
+        outcome = "success";
+        return output(result, d.name === "get_my_team" ? "FPL Cortex Supabase" : undefined);
+      }
       catch(e) { return failure(e); }
+      finally { metric("fpl.mcp.tool_calls", 1, { tool: d.name, outcome }); }
     });
   }
 });
-export {handler as GET,handler as POST};
+
+async function authenticatedHandler(request: Request): Promise<Response> {
+  const startedAt = performance.now();
+  let outcome = "error";
+  try {
+    const identity = await authenticateBearer(request.headers.get("authorization"));
+    if (!identity) {
+      outcome = "unauthorized";
+      return Response.json({ error: "A valid Supabase Auth bearer token is required." }, {
+        status: 401,
+        headers: { "WWW-Authenticate": "Bearer" }
+      });
+    }
+    request.auth = {
+      token: identity.token,
+      clientId: "supabase-auth",
+      scopes: ["fpl.read"],
+      extra: { userId: identity.userId }
+    };
+    const response = await handler(request);
+    outcome = response.ok ? "success" : "error";
+    return response;
+  } catch (error) {
+    if (error instanceof SupabaseConfigurationError) {
+      outcome = "not_configured";
+      return Response.json({ error: error.message }, { status: 503 });
+    }
+    if (error instanceof SupabaseAuthServiceError) {
+      outcome = "auth_service_error";
+      return Response.json({ error: error.message }, { status: 502 });
+    }
+    throw error;
+  } finally {
+    metric("fpl.mcp.requests", 1, { outcome });
+    metric("fpl.mcp.duration_ms", performance.now() - startedAt);
+  }
+}
+
+export { authenticatedHandler as GET, authenticatedHandler as POST };

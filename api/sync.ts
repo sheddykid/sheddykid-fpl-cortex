@@ -1,4 +1,5 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
+import { metric } from "@vercel/functions";
 import { syncManager } from "../src/fpl/sync.js";
 
 export const config = { maxDuration: 60 };
@@ -16,6 +17,19 @@ async function run(managerId: number, res: VercelResponse) {
 }
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
+  const startedAt = performance.now();
+  let outcome = "error";
+  try {
+    const response = await handleRequest(req, res);
+    outcome = res.statusCode >= 400 ? "error" : "success";
+    return response;
+  } finally {
+    metric("fpl.sync.requests", 1, { outcome });
+    metric("fpl.sync.duration_ms", performance.now() - startedAt);
+  }
+}
+
+async function handleRequest(req: VercelRequest, res: VercelResponse) {
   const authorization = req.headers.authorization;
 
   // Vercel Cron invokes this GET route with the configured CRON_SECRET.

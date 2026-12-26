@@ -1,0 +1,1619 @@
+import { createClient, type Session } from "@supabase/supabase-js";
+import { z } from "zod";
+import "./site.css";
+
+const app = document.querySelector<HTMLDivElement>("#app");
+if (!app) throw new Error("The FPL Cortex app root is missing.");
+
+const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
+const supabasePublishableKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
+
+if (!supabaseUrl || !supabasePublishableKey) {
+  app.innerHTML = `
+    <main class="setup-error">
+      <p class="eyebrow">FPL CORTEX</p>
+      <h1>Site configuration is incomplete</h1>
+      <p>Set the public Supabase URL and publishable key in the Vercel build environment.</p>
+    </main>
+  `;
+}
+
+const linkedManagerSchema = z.object({
+  fpl_manager_id: z.number().int(),
+  display_name: z.string().nullable(),
+  created_at: z.string()
+});
+
+const managersResponseSchema = z.object({
+  managers: z.array(linkedManagerSchema)
+});
+
+const teamResponseSchema = z.object({
+  manager: linkedManagerSchema,
+  season_id: z.number().int(),
+  last_synced_at: z.string().nullable(),
+  latest_snapshot: z.object({
+    gameweek: z.number().int(),
+    snapshot_type: z.string(),
+    captured_at: z.string(),
+    bank_m: z.number().nullable(),
+    team_value_m: z.number().nullable(),
+    active_chip: z.string().nullable(),
+    squad: z.array(z.object({
+      position_in_squad: z.number().int(),
+      multiplier: z.number().int(),
+      is_captain: z.boolean(),
+      is_vice_captain: z.boolean(),
+      player: z.object({
+        web_name: z.string(),
+        element_type: z.number().int(),
+        price_m: z.number(),
+        status: z.string(),
+        team: z.object({
+          name: z.string(),
+          short_name: z.string()
+        }).nullable()
+      }).nullable()
+    }))
+  }).nullable(),
+  recent_gameweeks: z.array(z.object({
+    gameweek: z.number().int(),
+    points: z.number(),
+    points_on_bench: z.number().nullable().optional(),
+    transfers_made: z.number().optional(),
+    transfer_cost: z.number().optional(),
+    overall_rank: z.number().nullable().optional(),
+    gameweek_rank: z.number().nullable().optional()
+  }).passthrough())
+}).passthrough();
+
+const playerCardSchema = z.object({
+  id: z.number().int(),
+  name: z.string(),
+  team: z.string(),
+  position: z.string(),
+  price_m: z.number(),
+  points_per_game: z.number(),
+  form: z.number(),
+  minutes: z.number(),
+  ownership_pct: z.number(),
+  status: z.string(),
+  chance_of_playing_next_round: z.number().nullable()
+}).passthrough();
+
+const plannedPlayerSchema = z.object({
+  player: playerCardSchema,
+  recommendation_score: z.number(),
+  score_components: z.object({
+    season_output: z.number(),
+    recent_form: z.number(),
+    attacking_involvement: z.number(),
+    target_fixtures: z.number(),
+    set_piece_involvement: z.number(),
+    availability: z.number(),
+    minutes_reliability: z.number()
+  }).passthrough().nullable(),
+  availability_probability: z.number(),
+  target_gameweek_fixtures: z.array(z.object({
+    gameweek: z.number().int(),
+    opponent: z.string(),
+    home: z.boolean(),
+    difficulty: z.number()
+  }).passthrough())
+}).passthrough();
+
+const gameweekPlanSchema = z.object({
+  gameweek: z.number().int(),
+  squad_gameweek: z.number().int(),
+  manager: z.string().nullable(),
+  rank: z.number().nullable(),
+  overall_points: z.number().nullable(),
+  bank_m: z.number().nullable(),
+  formation: z.string(),
+  score_method: z.string(),
+  captain: z.object({
+    player: plannedPlayerSchema,
+    vice_captain: plannedPlayerSchema.nullable(),
+    shortlist: z.array(plannedPlayerSchema)
+  }).passthrough(),
+  starting_xi: z.array(plannedPlayerSchema),
+  bench: z.array(plannedPlayerSchema),
+  transfers: z.object({
+    suggestions: z.array(z.object({
+      outgoing: playerCardSchema,
+      incoming: playerCardSchema,
+      selling_price_m: z.number(),
+      available_budget_m: z.number(),
+      score_gain: z.number(),
+      target_fixtures: z.array(z.object({
+        gameweek: z.number().int(),
+        opponent: z.string(),
+        home: z.boolean(),
+        difficulty: z.number()
+      }).passthrough())
+    }).passthrough()),
+    policy: z.string()
+  }).passthrough(),
+  all_target_fixtures: z.array(z.object({
+    gameweek: z.number().int(),
+    home_team: z.string(),
+    away_team: z.string(),
+    home_difficulty: z.number(),
+    away_difficulty: z.number(),
+    kickoff_time: z.string().nullable().optional(),
+    finished: z.boolean()
+  }).passthrough()),
+  fixtures: z.array(z.object({
+    team: z.string(),
+    gameweek: z.number().int(),
+    opponent: z.string(),
+    home: z.boolean(),
+    difficulty: z.number()
+  }).passthrough()),
+  form: z.array(plannedPlayerSchema),
+  injury_watch: z.array(z.object({
+    player: playerCardSchema,
+    status: z.string(),
+    chance_of_playing_next_round: z.number().nullable(),
+    news: z.string()
+  }).passthrough()),
+  set_piece_takers: z.array(z.object({
+    player: playerCardSchema,
+    penalties_order: z.number().nullable(),
+    corners_and_indirect_freekicks_order: z.number().nullable(),
+    direct_freekicks_order: z.number().nullable()
+  }).passthrough()),
+  rank_context: z.object({
+    overall_rank: z.number().nullable(),
+    overall_points: z.number().nullable(),
+    saved_captain: playerCardSchema.nullable(),
+    low_ownership_options: z.array(plannedPlayerSchema)
+  }).passthrough(),
+  chips: z.object({
+    active_chip: z.string().nullable(),
+    used_chips: z.array(z.object({ chip: z.string(), gameweek: z.number().int() }).passthrough()),
+    upcoming_fixture_counts: z.array(z.object({
+      gameweek: z.number().int(),
+      fixtures: z.array(z.object({
+        team: z.string(),
+        player: z.string(),
+        fixture_count: z.number().int()
+      }).passthrough())
+    }).passthrough())
+  }).passthrough(),
+  evidence_coverage: z.object({
+    applied: z.array(z.object({ tool: z.string(), reason: z.string() }).passthrough()),
+    not_applicable: z.array(z.object({ tool: z.string(), reason: z.string() }).passthrough()),
+    unavailable: z.array(z.object({ tool: z.string(), reason: z.string() }).passthrough())
+  }).passthrough(),
+  notes: z.array(z.string())
+}).passthrough();
+
+const playerDirectorySchema = z.object({
+  players: z.array(playerCardSchema.extend({
+    player_id: z.number().int(),
+    team_id: z.number().int(),
+    position_id: z.number().int(),
+    expected_goal_involvements: z.number(),
+    selected_by_percent: z.number(),
+    availability_probability: z.number()
+  }).passthrough()),
+  teams: z.array(z.object({
+    id: z.number().int(),
+    name: z.string(),
+    short_name: z.string()
+  }).passthrough()),
+  page: z.number().int(),
+  page_size: z.number().int(),
+  total: z.number().int(),
+  total_pages: z.number().int()
+}).passthrough();
+
+const playerFormSchema = z.object({
+  player: playerCardSchema,
+  recent_history: z.array(z.object({
+    round: z.number().int(),
+    opponent: z.string(),
+    total_points: z.number(),
+    minutes: z.number(),
+    was_home: z.boolean(),
+    goals_scored: z.number(),
+    assists: z.number(),
+    bonus: z.number()
+  }).passthrough())
+}).passthrough();
+
+const injuryReportSchema = z.object({
+  players: z.array(z.object({
+    name: z.string(),
+    team: z.string().optional(),
+    status: z.string(),
+    chance_of_playing_next_round: z.number().nullable(),
+    news: z.string()
+  }).passthrough()),
+  caveat: z.string().optional()
+}).passthrough();
+
+const setPieceReportSchema = z.object({
+  players: z.array(z.object({
+    name: z.string(),
+    team: z.string().optional(),
+    penalties_order: z.number().nullable(),
+    corners_and_indirect_freekicks_order: z.number().nullable(),
+    direct_freekicks_order: z.number().nullable()
+  }).passthrough()),
+  note: z.string().optional()
+}).passthrough();
+
+type PageId = "overview" | "planner" | "players" | "transfers" | "fixtures" | "rank" | "injuries" | "set-pieces" | "form";
+type LinkedManager = z.infer<typeof linkedManagerSchema>;
+type TeamData = z.infer<typeof teamResponseSchema>;
+type GameweekPlan = z.infer<typeof gameweekPlanSchema>;
+type PlayerDirectory = z.infer<typeof playerDirectorySchema>;
+
+const pageDetails: Record<PageId, { label: string; title: string; subtitle: string }> = {
+  overview: { label: "OVERVIEW", title: "Your season, in focus.", subtitle: "A clear view of your FPL team and recent results." },
+  planner: { label: "GAMEWEEK PLANNER", title: "Build your next move.", subtitle: "A team-specific plan for the upcoming gameweek, with evidence and caveats." },
+  players: { label: "PLAYER DIRECTORY", title: "Explore every player.", subtitle: "Search the current FPL player pool and filter by role, availability and stats." },
+  transfers: { label: "TRANSFER DESK", title: "Find affordable upgrades.", subtitle: "One-transfer alternatives ranked against your current squad and bank." },
+  fixtures: { label: "FIXTURES & TEAMS", title: "Read the fixture slate.", subtitle: "Upcoming opponents, home/away context and official FPL difficulty." },
+  rank: { label: "RANK & CHIPS", title: "Plan the season strategy.", subtitle: "Rank context, ownership, chip history and squad fixture coverage." },
+  injuries: { label: "AVAILABILITY", title: "Check player availability.", subtitle: "Official FPL availability and news for flagged players across the league." },
+  "set-pieces": { label: "SET PIECES", title: "Track set-piece roles.", subtitle: "Published penalty, corner and free-kick ordering signals across the player pool." },
+  form: { label: "PLAYER FORM", title: "Review recent returns.", subtitle: "Search any player and inspect their recent FPL match history." }
+};
+
+const pageNavigation: Array<{ id: PageId; label: string; section: string }> = [
+  { id: "overview", label: "Overview", section: "Workspace" },
+  { id: "planner", label: "Gameweek planner", section: "Workspace" },
+  { id: "players", label: "All players", section: "Squad tools" },
+  { id: "transfers", label: "Transfers", section: "Squad tools" },
+  { id: "fixtures", label: "Fixtures & teams", section: "Analysis" },
+  { id: "rank", label: "Rank & chips", section: "Analysis" },
+  { id: "injuries", label: "Injury watch", section: "Analysis" },
+  { id: "set-pieces", label: "Set pieces", section: "Analysis" },
+  { id: "form", label: "Player form", section: "Analysis" }
+];
+
+if (supabaseUrl && supabasePublishableKey) startApp(app);
+
+function startApp(root: HTMLDivElement) {
+  const supabase = createClient(supabaseUrl, supabasePublishableKey, {
+    auth: {
+      autoRefreshToken: true,
+      detectSessionInUrl: true,
+      flowType: "pkce",
+      persistSession: true
+    }
+  });
+
+  let session: Session | null = null;
+  let authMode: "signin" | "signup" = "signin";
+  let managers: LinkedManager[] = [];
+  let selectedManagerId: number | null = null;
+  let teamRequestVersion = 0;
+  let pageRequestVersion = 0;
+  let gameweekPlan: GameweekPlan | null = null;
+  let gameweekPlanPromise: Promise<GameweekPlan> | null = null;
+  let playerDirectoryPage = 1;
+  let activePage: PageId = pageNavigation.some(page => page.id === location.hash.replace(/^#\/?/, ""))
+    ? location.hash.replace(/^#\/?/, "") as PageId
+    : "overview";
+  let mcpRequestId = 0;
+  let mcpProtocolVersion: string | null = null;
+
+  const setNotice = (id: string, message: string, kind: "info" | "success" | "error" = "info") => {
+    const notice = document.getElementById(id);
+    if (!notice) return;
+    notice.textContent = message;
+    notice.className = `notice notice-${kind}`;
+  };
+
+  const setText = (id: string, value: string) => {
+    const element = document.getElementById(id);
+    if (element) element.textContent = value;
+  };
+
+  const readJson = async (response: Response): Promise<unknown> => {
+    const body = await response.text();
+    try {
+      const parsed: unknown = JSON.parse(body);
+      return parsed;
+    } catch {
+      throw new Error(`The server returned an unreadable response (HTTP ${response.status}).`);
+    }
+  };
+
+  const fetchApi = async (path: string, init: RequestInit = {}): Promise<unknown> => {
+    if (!session) throw new Error("Sign in to continue.");
+    const headers = new Headers(init.headers);
+    headers.set("Authorization", `Bearer ${session.access_token}`);
+    if (init.body !== undefined) headers.set("Content-Type", "application/json");
+
+    const response = await fetch(path, { ...init, headers });
+    const payload = await readJson(response);
+    if (!response.ok) {
+      const error = z.object({ error: z.string() }).safeParse(payload);
+      throw new Error(error.success ? error.data.error : `The request failed (HTTP ${response.status}).`);
+    }
+    return payload;
+  };
+
+  const parseRpcMessage = (message: unknown, expectedId: number): unknown => {
+    const envelope = z.object({
+      id: z.union([z.number(), z.string()]),
+      result: z.unknown().optional(),
+      error: z.object({
+        code: z.number().optional(),
+        message: z.string()
+      }).optional()
+    }).passthrough().safeParse(message);
+
+    if (!envelope.success || envelope.data.id !== expectedId) {
+      throw new Error("The analysis service returned an unexpected MCP response.");
+    }
+    if (envelope.data.error) throw new Error(envelope.data.error.message);
+    if (!("result" in envelope.data)) {
+      throw new Error("The analysis service returned no result.");
+    }
+    return envelope.data.result;
+  };
+
+  const parseEventStream = (body: string, expectedId: number): unknown => {
+    for (const event of body.split(/\r?\n\r?\n/)) {
+      const data = event.split(/\r?\n/)
+        .filter(line => line.startsWith("data:"))
+        .map(line => line.slice(5).replace(/^ /, ""))
+        .join("\n");
+      if (!data) continue;
+      let message: unknown;
+      try {
+        message = JSON.parse(data);
+      } catch {
+        continue;
+      }
+      const candidate = z.object({ id: z.union([z.number(), z.string()]) }).passthrough().safeParse(message);
+      if (candidate.success && candidate.data.id === expectedId) {
+        return parseRpcMessage(message, expectedId);
+      }
+    }
+    throw new Error("The analysis service returned an empty event stream.");
+  };
+
+  const mcpRpc = async (
+    method: string,
+    params: Record<string, unknown> | undefined,
+    accessToken: string,
+    notification = false
+  ): Promise<unknown> => {
+    const body: Record<string, unknown> = { jsonrpc: "2.0", method };
+    if (params !== undefined) body.params = params;
+    const id = notification ? undefined : ++mcpRequestId;
+    if (id !== undefined) body.id = id;
+
+    const headers = new Headers({
+      Accept: "application/json, text/event-stream",
+      Authorization: `Bearer ${accessToken}`,
+      "Content-Type": "application/json"
+    });
+    if (mcpProtocolVersion) headers.set("mcp-protocol-version", mcpProtocolVersion);
+
+    const response = await fetch("/api/mcp", {
+      method: "POST",
+      headers,
+      body: JSON.stringify(body)
+    });
+    if (!response.ok) {
+      const payload = await readJson(response);
+      const error = z.object({ error: z.string() }).safeParse(payload);
+      throw new Error(error.success ? error.data.error : `The analysis service failed (HTTP ${response.status}).`);
+    }
+    if (notification) return null;
+
+    const responseBody = await response.text();
+    const contentType = response.headers.get("content-type") ?? "";
+    if (contentType.includes("text/event-stream")) {
+      if (id === undefined) throw new Error("An MCP response ID was not generated.");
+      return parseEventStream(responseBody, id);
+    }
+
+    let message: unknown;
+    try {
+      message = JSON.parse(responseBody);
+    } catch {
+      throw new Error("The analysis service returned invalid JSON.");
+    }
+    if (id === undefined) throw new Error("An MCP response ID was not generated.");
+    return parseRpcMessage(message, id);
+  };
+
+  const callMcpTool = async (
+    name: string,
+    arguments_: Record<string, unknown> = {}
+  ): Promise<unknown> => {
+    if (!session) throw new Error("Sign in to view your team.");
+    const accessToken = session.access_token;
+    const initialized = await mcpRpc("initialize", {
+      capabilities: {},
+      clientInfo: { name: "fpl-cortex-web", version: "1.0.0" },
+      protocolVersion: "2025-06-18"
+    }, accessToken);
+    const initialization = z.object({ protocolVersion: z.string() }).passthrough().safeParse(initialized);
+    if (!initialization.success) throw new Error("The analysis service did not complete MCP initialization.");
+    mcpProtocolVersion = initialization.data.protocolVersion;
+    await mcpRpc("notifications/initialized", undefined, accessToken, true);
+
+    const result = await mcpRpc("tools/call", {
+      arguments: arguments_,
+      name
+    }, accessToken);
+    const toolResult = z.object({
+      isError: z.boolean().optional(),
+      content: z.array(z.object({
+        type: z.string(),
+        text: z.string().optional()
+      }).passthrough())
+    }).passthrough().safeParse(result);
+    if (!toolResult.success) throw new Error("The analysis service returned an invalid tool response.");
+    const text = toolResult.data.content.find(item => item.type === "text" && item.text)?.text;
+    if (!text) throw new Error("The analysis service returned no readable result.");
+    if (toolResult.data.isError) throw new Error(text);
+
+    let payload: unknown;
+    try {
+      payload = JSON.parse(text);
+    } catch {
+      throw new Error("The analysis service returned invalid tool data.");
+    }
+    const data = z.object({ data: z.unknown() }).passthrough().safeParse(payload);
+    if (!data.success) throw new Error("The analysis service returned an unexpected tool payload.");
+    return data.data.data;
+  };
+
+  const renderAuth = () => {
+    root.innerHTML = `
+      <main class="auth-layout">
+        <section class="auth-story">
+          <a class="brand" href="/" aria-label="FPL Cortex home">
+            <span class="brand-mark">FC</span><span>FPL CORTEX</span>
+          </a>
+          <div class="story-copy">
+            <p class="eyebrow">YOUR FPL, IN FOCUS</p>
+            <h1>Make your next move with <span>context.</span></h1>
+            <p>Bring your squad, form and fixture evidence together in one place.</p>
+          </div>
+          <p class="story-footnote">Built on official Fantasy Premier League data.</p>
+        </section>
+        <section class="auth-panel">
+          <div class="auth-card">
+            <p class="eyebrow">WELCOME TO CORTEX</p>
+            <h2 id="auth-title"></h2>
+            <p id="auth-description" class="muted"></p>
+            <form id="auth-form" class="form-stack">
+              <label for="auth-email">Email</label>
+              <input id="auth-email" name="email" type="email" autocomplete="email" required />
+              <label for="auth-password">Password</label>
+              <input id="auth-password" name="password" type="password" autocomplete="current-password" minlength="8" required />
+              <button id="auth-submit" class="button button-primary" type="submit"></button>
+            </form>
+            <p id="auth-notice" class="notice" role="status" aria-live="polite"></p>
+            <div class="auth-switch">
+              <span id="auth-switch-label"></span>
+              <button id="auth-switch" class="text-button" type="button"></button>
+            </div>
+            <p class="privacy-note">Your sign-in is handled by Supabase Auth. FPL Cortex never asks for your FPL password.</p>
+          </div>
+        </section>
+      </main>
+    `;
+
+    setText("auth-title", authMode === "signin" ? "Sign in to your account" : "Create your account");
+    setText(
+      "auth-description",
+      authMode === "signin"
+        ? "Use your Geolens Supabase Auth account to continue."
+        : "Create an account in the shared Geolens Supabase Auth project."
+    );
+    setText("auth-submit", authMode === "signin" ? "Sign in" : "Create account");
+    setText("auth-switch-label", authMode === "signin" ? "New to FPL Cortex?" : "Already have an account?");
+    setText("auth-switch", authMode === "signin" ? "Create an account" : "Sign in instead");
+
+    document.getElementById("auth-switch")?.addEventListener("click", () => {
+      authMode = authMode === "signin" ? "signup" : "signin";
+      renderAuth();
+    });
+
+    const form = document.querySelector<HTMLFormElement>("#auth-form");
+    form?.addEventListener("submit", async event => {
+      event.preventDefault();
+      const submit = document.querySelector<HTMLButtonElement>("#auth-submit");
+      if (!submit) throw new Error("The sign-in button is missing.");
+      const formData = new FormData(form);
+      const email = formData.get("email");
+      const password = formData.get("password");
+      if (typeof email !== "string" || typeof password !== "string") {
+        setNotice("auth-notice", "Enter your email and password.", "error");
+        return;
+      }
+      submit.disabled = true;
+      setNotice("auth-notice", authMode === "signin" ? "Signing in…" : "Creating your account…");
+      try {
+        if (authMode === "signup") {
+          const { data, error } = await supabase.auth.signUp({
+            email: email.trim(),
+            password,
+            options: { emailRedirectTo: window.location.origin }
+          });
+          if (error) throw error;
+          if (!data.session) {
+            setNotice("auth-notice", "Account created. Check your email to confirm it, then sign in.", "success");
+          }
+        } else {
+          const { error } = await supabase.auth.signInWithPassword({
+            email: email.trim(),
+            password
+          });
+          if (error) throw error;
+        }
+      } catch (error) {
+        setNotice("auth-notice", error instanceof Error ? error.message : "Sign-in failed. Try again.", "error");
+      } finally {
+        if (submit.isConnected) submit.disabled = false;
+      }
+    });
+  };
+
+  const renderDashboard = () => {
+    if (!session) {
+      renderAuth();
+      return;
+    }
+
+    const navigation = pageNavigation.map((page, index) => {
+      const section = page.section !== pageNavigation[index - 1]?.section
+        ? `<p class="nav-section">${page.section}</p>`
+        : "";
+      return `${section}<a class="nav-link" href="#/${page.id}" data-page-link="${page.id}">${page.label}</a>`;
+    }).join("");
+
+    root.innerHTML = `
+      <div class="dashboard-shell">
+        <header class="topbar">
+          <a class="brand" href="/" aria-label="FPL Cortex home">
+            <span class="brand-mark">FC</span><span>FPL CORTEX</span>
+          </a>
+          <div class="account-tools">
+            <label class="sr-only" for="manager-select">Choose a linked FPL team</label>
+            <select id="manager-select" hidden></select>
+            <button id="refresh-team" class="button button-quiet" type="button">Refresh</button>
+            <span id="account-email" class="account-email"></span>
+            <button id="sign-out" class="button button-quiet" type="button">Sign out</button>
+          </div>
+        </header>
+
+        <div class="dashboard-layout">
+          <aside class="sidebar">
+            <p class="eyebrow sidebar-label">FPL CORTEX</p>
+            <nav aria-label="Main navigation">${navigation}</nav>
+            <div class="sidebar-footer"><span class="live-dot"></span> Official FPL data</div>
+          </aside>
+
+          <main class="dashboard-main">
+            <section class="dashboard-heading">
+              <div>
+                <p id="page-eyebrow" class="eyebrow"></p>
+                <h1 id="page-title"></h1>
+                <p id="page-subtitle" class="muted"></p>
+              </div>
+              <div class="season-pill"><span class="live-dot"></span><span id="season-label">FPL SEASON</span></div>
+            </section>
+
+            <section class="connect-panel">
+              <div class="connect-copy">
+                <p class="eyebrow">YOUR TEAM</p>
+                <h2>Connect an FPL team</h2>
+                <p class="muted">Use the public team ID from your FPL entry URL. This does not verify account ownership.</p>
+              </div>
+              <form id="link-team-form" class="connect-form">
+                <label class="sr-only" for="manager-id">FPL team ID</label>
+                <input id="manager-id" name="manager_id" type="number" min="1" step="1" value="2451350" required />
+                <button id="link-team-button" class="button button-primary" type="submit">Connect team</button>
+              </form>
+              <p id="manager-notice" class="notice" role="status" aria-live="polite"></p>
+            </section>
+
+            <section class="team-section">
+              <div class="section-heading">
+                <div>
+                  <p class="eyebrow">LINKED TEAM</p>
+                  <h2 id="team-title">Loading your team…</h2>
+                </div>
+              </div>
+              <p id="team-notice" class="notice" role="status" aria-live="polite"></p>
+              <p id="page-status" class="notice" role="status" aria-live="polite"></p>
+
+              <div id="team-content" hidden>
+                <section id="page-view-overview" class="page-view">
+                  <div class="stat-grid">
+                    <article class="stat-card"><span class="stat-label">Latest gameweek</span><strong id="stat-points">—</strong><span id="stat-gameweek" class="stat-footnote">Points</span></article>
+                    <article class="stat-card"><span class="stat-label">Overall points</span><strong id="stat-overall-points">—</strong><span class="stat-footnote">Season total</span></article>
+                    <article class="stat-card"><span class="stat-label">Overall rank</span><strong id="stat-rank">—</strong><span class="stat-footnote">Public FPL rank</span></article>
+                    <article class="stat-card"><span class="stat-label">Team value</span><strong id="stat-value">—</strong><span id="stat-bank" class="stat-footnote">Bank —</span></article>
+                  </div>
+                  <div class="content-grid">
+                    <section class="content-card">
+                      <div class="card-heading"><div><p class="eyebrow">LATEST SNAPSHOT</p><h3>Squad</h3></div><span id="snapshot-time" class="muted small"></span></div>
+                      <div class="table-wrap"><table><thead><tr><th>Player</th><th>Club</th><th>Position</th><th>Price</th><th>Role</th></tr></thead><tbody id="squad-body"></tbody></table></div>
+                    </section>
+                    <section class="content-card">
+                      <div class="card-heading"><div><p class="eyebrow">FORM GUIDE</p><h3>Recent gameweeks</h3></div></div>
+                      <div class="table-wrap"><table><thead><tr><th>GW</th><th>Points</th><th>Transfers</th><th>Rank</th></tr></thead><tbody id="gameweek-body"></tbody></table></div>
+                    </section>
+                  </div>
+                  <div class="content-card overview-cta">
+                    <div><p class="eyebrow">NEXT DEADLINE</p><h3>Ready to plan your next gameweek?</h3><p class="muted">Review a full XI, bench order, captain, transfer options and the evidence behind each recommendation.</p></div>
+                    <a class="button button-primary" href="#/planner">Open gameweek planner</a>
+                  </div>
+                  <p id="last-sync" class="last-sync"></p>
+                </section>
+
+                <section id="page-view-planner" class="page-view" hidden>
+                  <div class="stat-grid planner-stats">
+                    <article class="stat-card"><span class="stat-label">Target gameweek</span><strong id="plan-gameweek">—</strong><span id="plan-squad-source" class="stat-footnote"></span></article>
+                    <article class="stat-card"><span class="stat-label">Recommended formation</span><strong id="plan-formation">—</strong><span class="stat-footnote">FPL legal XI</span></article>
+                    <article class="stat-card"><span class="stat-label">Team bank</span><strong id="plan-bank">—</strong><span class="stat-footnote">Current FPL balance</span></article>
+                    <article class="stat-card"><span class="stat-label">Overall rank</span><strong id="plan-rank">—</strong><span class="stat-footnote">Latest public rank</span></article>
+                  </div>
+                  <div class="content-grid">
+                    <section class="content-card captain-feature">
+                      <div class="card-heading"><div><p class="eyebrow">CAPTAIN PICK</p><h3 id="plan-captain">Loading…</h3></div><span class="score-badge" id="captain-score">—</span></div>
+                      <p id="plan-vice" class="muted"></p>
+                      <ol id="captain-shortlist" class="insight-list"></ol>
+                    </section>
+                    <section class="content-card">
+                      <div class="card-heading"><div><p class="eyebrow">METHOD</p><h3>How the score works</h3></div></div>
+                      <p id="plan-method" class="method-note"></p>
+                      <ul id="plan-notes" class="insight-list insight-list-plain"></ul>
+                    </section>
+                  </div>
+                  <section class="content-card page-card">
+                    <div class="card-heading"><div><p class="eyebrow">RECOMMENDED XI</p><h3>Starting lineup</h3></div></div>
+                    <div class="table-wrap"><table><thead><tr><th>Player</th><th>Position</th><th>Club</th><th>Fixture</th><th>Score</th><th>Availability</th><th>Score drivers</th></tr></thead><tbody id="starting-xi-body"></tbody></table></div>
+                  </section>
+                  <section class="content-card page-card">
+                    <div class="card-heading"><div><p class="eyebrow">BENCH ORDER</p><h3>Substitutes</h3></div></div>
+                    <div class="table-wrap"><table><thead><tr><th>Order</th><th>Player</th><th>Position</th><th>Club</th><th>Score</th><th>Availability</th><th>Score drivers</th></tr></thead><tbody id="bench-body"></tbody></table></div>
+                  </section>
+                  <section class="content-card page-card">
+                    <div class="card-heading"><div><p class="eyebrow">TRANSFER IDEAS</p><h3>Affordable one-transfer options</h3></div></div>
+                    <div class="table-wrap"><table><thead><tr><th>Out</th><th>In</th><th>Sell price</th><th>Score gain</th><th>Next fixture</th></tr></thead><tbody id="planner-transfer-body"></tbody></table></div>
+                  </section>
+                  <details class="content-card evidence-card">
+                    <summary>Evidence coverage and limitations</summary>
+                    <div id="evidence-coverage" class="coverage-grid"></div>
+                  </details>
+                </section>
+
+                <section id="page-view-players" class="page-view" hidden>
+                  <section class="content-card">
+                    <form id="players-search-form" class="filter-form">
+                      <label>Search<input id="player-search" type="search" placeholder="Player or club" /></label>
+                      <label>Position<select id="player-position"><option value="">All positions</option><option value="goalkeeper">Goalkeeper</option><option value="defender">Defender</option><option value="midfielder">Midfielder</option><option value="forward">Forward</option></select></label>
+                      <label>Club<select id="player-team"><option value="">All clubs</option></select></label>
+                      <label>Availability<select id="player-availability"><option value="all">Any status</option><option value="available">Available</option><option value="doubtful">Doubtful</option><option value="unavailable">Unavailable</option></select></label>
+                      <label>Sort by<select id="player-sort"><option value="points">Total points</option><option value="form">Form</option><option value="price">Price</option><option value="ownership">Ownership</option><option value="minutes">Minutes</option></select></label>
+                      <button class="button button-primary" type="submit">Search players</button>
+                    </form>
+                  </section>
+                  <section class="content-card page-card">
+                    <div class="card-heading"><div><p class="eyebrow">PLAYER POOL</p><h3 id="player-results-title">All FPL players</h3></div><span id="player-page-label" class="muted small"></span></div>
+                    <div class="table-wrap"><table><thead><tr><th>Player</th><th>Club</th><th>Position</th><th>Price</th><th>Points</th><th>Form</th><th>Minutes</th><th>Selected</th></tr></thead><tbody id="players-body"></tbody></table></div>
+                    <div class="pagination"><button id="players-prev" class="button button-quiet" type="button">Previous</button><button id="players-next" class="button button-quiet" type="button">Next</button></div>
+                    <div id="player-detail" class="player-detail" hidden></div>
+                  </section>
+                </section>
+
+                <section id="page-view-transfers" class="page-view" hidden>
+                  <section class="content-card">
+                    <div class="card-heading"><div><p class="eyebrow">TRANSFER OPTIONS</p><h3>Best affordable replacements</h3></div></div>
+                    <p class="muted">Suggestions compare one player at a time, use your selling value and current bank, and do not assume a free-transfer count or points hit.</p>
+                    <div class="table-wrap"><table><thead><tr><th>Out</th><th>In</th><th>Price</th><th>Score gain</th><th>Availability</th><th>Fixture</th></tr></thead><tbody id="transfers-body"></tbody></table></div>
+                  </section>
+                </section>
+
+                <section id="page-view-fixtures" class="page-view" hidden>
+                  <section class="content-card">
+                    <div class="card-heading"><div><p class="eyebrow">TARGET GAMEWEEK</p><h3 id="fixture-title">Upcoming fixtures</h3></div></div>
+                    <div class="table-wrap"><table><thead><tr><th>Home</th><th>FDR</th><th>Away</th><th>FDR</th><th>Kick-off</th><th>Status</th></tr></thead><tbody id="fixtures-body"></tbody></table></div>
+                  </section>
+                  <section class="content-card page-card">
+                    <div class="card-heading"><div><p class="eyebrow">SQUAD FIXTURES</p><h3>Upcoming run for your clubs</h3></div></div>
+                    <div class="table-wrap"><table><thead><tr><th>Club</th><th>GW</th><th>Opponent</th><th>Venue</th><th>FDR</th></tr></thead><tbody id="squad-fixtures-body"></tbody></table></div>
+                  </section>
+                </section>
+
+                <section id="page-view-rank" class="page-view" hidden>
+                  <div class="stat-grid">
+                    <article class="stat-card"><span class="stat-label">Overall rank</span><strong id="rank-page-rank">—</strong><span class="stat-footnote">Official FPL rank</span></article>
+                    <article class="stat-card"><span class="stat-label">Overall points</span><strong id="rank-page-points">—</strong><span class="stat-footnote">Season total</span></article>
+                    <article class="stat-card"><span class="stat-label">Saved captain</span><strong id="saved-captain">—</strong><span id="saved-captain-note" class="stat-footnote"></span></article>
+                    <article class="stat-card"><span class="stat-label">Active chip</span><strong id="active-chip">—</strong><span class="stat-footnote">Current squad snapshot</span></article>
+                  </div>
+                  <section class="content-card page-card">
+                    <div class="card-heading"><div><p class="eyebrow">CHIP HISTORY</p><h3>Used chips</h3></div></div>
+                    <ul id="used-chips" class="insight-list insight-list-plain"></ul>
+                  </section>
+                  <section class="content-card page-card">
+                    <div class="card-heading"><div><p class="eyebrow">LOW OWNERSHIP</p><h3>Differentials in your saved squad</h3></div></div>
+                    <div class="table-wrap"><table><thead><tr><th>Player</th><th>Club</th><th>Selected</th><th>Score</th><th>Availability</th></tr></thead><tbody id="differentials-body"></tbody></table></div>
+                  </section>
+                  <section class="content-card page-card">
+                    <div class="card-heading"><div><p class="eyebrow">FIXTURE COVERAGE</p><h3>Squad clubs, next gameweeks</h3></div></div>
+                    <div class="table-wrap"><table><thead><tr><th>GW</th><th>Club</th><th>Fixtures</th></tr></thead><tbody id="chip-fixtures-body"></tbody></table></div>
+                  </section>
+                </section>
+
+                <section id="page-view-injuries" class="page-view" hidden>
+                  <section class="content-card">
+                    <div class="card-heading"><div><p class="eyebrow">PLAYER AVAILABILITY</p><h3>Availability watch</h3></div></div>
+                    <p class="muted">This table uses the official FPL availability fields and news for your current squad only.</p>
+                    <div class="table-wrap"><table><thead><tr><th>Player</th><th>Club</th><th>Status</th><th>Chance</th><th>News</th></tr></thead><tbody id="injuries-body"></tbody></table></div>
+                  </section>
+                </section>
+
+                <section id="page-view-set-pieces" class="page-view" hidden>
+                  <section class="content-card">
+                    <div class="card-heading"><div><p class="eyebrow">OFFICIAL FEED ORDERING</p><h3>Set-piece takers in your squad</h3></div></div>
+                    <p class="muted">Ordering fields indicate published responsibility; they do not guarantee who takes the next set piece.</p>
+                    <div class="table-wrap"><table><thead><tr><th>Player</th><th>Club</th><th>Penalties</th><th>Corners / indirect</th><th>Direct free kicks</th></tr></thead><tbody id="set-pieces-body"></tbody></table></div>
+                  </section>
+                </section>
+
+                <section id="page-view-form" class="page-view" hidden>
+                  <section class="content-card">
+                    <form id="form-search-form" class="filter-form">
+                      <label>Find a player<input id="form-player-search" type="search" placeholder="Player or club" required /></label>
+                      <button class="button button-primary" type="submit">Search</button>
+                    </form>
+                    <div id="form-player-results" class="form-player-results"></div>
+                  </section>
+                  <section id="player-form-card" class="content-card page-card" hidden>
+                    <div class="card-heading"><div><p class="eyebrow">RECENT MATCHES</p><h3 id="form-player-title">Player form</h3></div></div>
+                    <div class="table-wrap"><table><thead><tr><th>GW</th><th>Opponent</th><th>Venue</th><th>Minutes</th><th>Points</th><th>Goals</th><th>Assists</th><th>Bonus</th></tr></thead><tbody id="form-history-body"></tbody></table></div>
+                  </section>
+                </section>
+              </div>
+              <p id="last-sync" class="last-sync"></p>
+            </section>
+          </main>
+        </div>
+      </div>
+    `;
+
+    setText("account-email", session.user.email ?? "Signed in");
+    const managerSelect = document.getElementById("manager-select");
+    managerSelect?.addEventListener("change", event => {
+      const target = event.currentTarget;
+      if (!(target instanceof HTMLSelectElement)) return;
+      const managerId = Number(target.value);
+      if (!Number.isSafeInteger(managerId) || managerId <= 0) {
+        setNotice("team-notice", "Choose a valid linked team.", "error");
+        return;
+      }
+      selectedManagerId = managerId;
+      gameweekPlan = null;
+      gameweekPlanPromise = null;
+      void loadSelectedManager();
+    });
+    document.getElementById("sign-out")?.addEventListener("click", () => {
+      void signOut();
+    });
+    document.getElementById("refresh-team")?.addEventListener("click", () => {
+      gameweekPlan = null;
+      gameweekPlanPromise = null;
+      void loadSelectedManager();
+    });
+    window.onhashchange = () => {
+      const requested = location.hash.replace(/^#\/?/, "");
+      activePage = pageNavigation.some(page => page.id === requested) ? requested as PageId : "overview";
+      void showPage(activePage);
+    };
+    document.getElementById("link-team-form")?.addEventListener("submit", event => {
+      event.preventDefault();
+      void linkManager();
+    });
+    document.getElementById("players-search-form")?.addEventListener("submit", event => {
+      event.preventDefault();
+      playerDirectoryPage = 1;
+      void loadPlayerDirectory();
+    });
+    document.getElementById("players-prev")?.addEventListener("click", () => {
+      if (playerDirectoryPage > 1) {
+        playerDirectoryPage -= 1;
+        void loadPlayerDirectory();
+      }
+    });
+    document.getElementById("players-next")?.addEventListener("click", () => {
+      playerDirectoryPage += 1;
+      void loadPlayerDirectory();
+    });
+    document.getElementById("players-body")?.addEventListener("click", event => {
+      const target = event.target;
+      if (!(target instanceof HTMLElement)) return;
+      const button = target.closest<HTMLButtonElement>("[data-player-id]");
+      if (!button) return;
+      const playerId = Number(button.dataset.playerId);
+      if (Number.isSafeInteger(playerId)) void loadPlayerDetails(playerId);
+    });
+    document.getElementById("form-search-form")?.addEventListener("submit", event => {
+      event.preventDefault();
+      void searchPlayersForForm();
+    });
+    void refreshManagers();
+    void showPage(activePage);
+  };
+
+  const renderEmptyTeamState = () => {
+    const content = document.getElementById("team-content");
+    if (content) content.hidden = true;
+    setText("team-title", "No team linked yet");
+    setNotice("team-notice", "Connect your public FPL team ID above to sync your squad and unlock analysis.");
+  };
+
+  const refreshManagers = async (): Promise<boolean> => {
+    setNotice("manager-notice", "Loading your linked teams…");
+    try {
+      const payload = managersResponseSchema.safeParse(await fetchApi("/api/managers"));
+      if (!payload.success) throw new Error("The manager API returned an unexpected response.");
+      managers = payload.data.managers;
+
+      const select = document.getElementById("manager-select");
+      if (!(select instanceof HTMLSelectElement)) throw new Error("The team selector is missing.");
+      select.replaceChildren();
+      for (const manager of managers) {
+        const option = document.createElement("option");
+        option.value = String(manager.fpl_manager_id);
+        option.textContent = manager.display_name
+          ? `${manager.display_name} · ${manager.fpl_manager_id}`
+          : `FPL team ${manager.fpl_manager_id}`;
+        select.append(option);
+      }
+      select.hidden = managers.length < 2;
+
+      setNotice(
+        "manager-notice",
+        managers.length ? `${managers.length} linked ${managers.length === 1 ? "team" : "teams"} available.` : "No teams linked to this account yet.",
+        managers.length ? "success" : "info"
+      );
+
+      if (managers.length === 0) {
+        selectedManagerId = null;
+        renderEmptyTeamState();
+        return true;
+      }
+
+      if (!managers.some(manager => manager.fpl_manager_id === selectedManagerId)) {
+        selectedManagerId = managers[0].fpl_manager_id;
+      }
+      select.value = String(selectedManagerId);
+      await loadSelectedManager();
+      return true;
+    } catch (error) {
+      setNotice("manager-notice", error instanceof Error ? error.message : "Unable to load linked teams.", "error");
+      renderEmptyTeamState();
+      return false;
+    }
+  };
+
+  const linkManager = async () => {
+    const input = document.getElementById("manager-id");
+    const button = document.getElementById("link-team-button");
+    if (!(input instanceof HTMLInputElement) || !(button instanceof HTMLButtonElement)) {
+      throw new Error("The team-link form is incomplete.");
+    }
+    const managerId = Number(input.value);
+    if (!Number.isSafeInteger(managerId) || managerId <= 0) {
+      setNotice("manager-notice", "Enter a positive integer FPL team ID.", "error");
+      return;
+    }
+
+    button.disabled = true;
+    button.textContent = "Syncing team…";
+    setNotice("manager-notice", "Syncing official FPL data. This can take up to a minute.");
+    try {
+      const response = await fetchApi("/api/managers", {
+        method: "POST",
+        body: JSON.stringify({ manager_id: managerId })
+      });
+      const existing = z.object({ already_linked: z.boolean().optional() }).passthrough().safeParse(response);
+      if (!await refreshManagers()) return;
+      if (existing.success && existing.data.already_linked) {
+        setNotice("manager-notice", "That team is already linked to your account.", "success");
+      } else {
+        setNotice("manager-notice", "Team linked and synced successfully.", "success");
+      }
+    } catch (error) {
+      setNotice("manager-notice", error instanceof Error ? error.message : "Unable to link this team.", "error");
+    } finally {
+      button.disabled = false;
+      button.textContent = "Connect team";
+    }
+  };
+
+  const loadSelectedManager = async () => {
+    if (selectedManagerId === null) return;
+    const requestVersion = ++teamRequestVersion;
+    pageRequestVersion += 1;
+    const content = document.getElementById("team-content");
+    if (content) content.hidden = true;
+    setText("team-title", "Loading team data…");
+    setNotice("team-notice", "Loading your latest snapshot and analysis…");
+
+    try {
+      const teamResult = teamResponseSchema.safeParse(
+        await callMcpTool("get_my_team", { team_id: selectedManagerId })
+      );
+      if (!teamResult.success) throw new Error("The team tool returned an unexpected response.");
+      if (requestVersion !== teamRequestVersion) return;
+
+      renderTeam(teamResult.data);
+      setNotice("team-notice", "Team snapshot loaded.", "success");
+      if (content) content.hidden = false;
+      await showPage(activePage);
+    } catch (error) {
+      if (requestVersion !== teamRequestVersion) return;
+      setText("team-title", "Team data unavailable");
+      setNotice("team-notice", error instanceof Error ? error.message : "Unable to load this team.", "error");
+    }
+  };
+
+  const setPageNotice = (message: string, kind: "info" | "success" | "error" = "info") => {
+    setNotice("page-status", message, kind);
+  };
+
+  const showPage = async (page: PageId) => {
+    const details = pageDetails[page];
+    setText("page-eyebrow", details.label);
+    setText("page-title", details.title);
+    setText("page-subtitle", details.subtitle);
+    document.querySelectorAll<HTMLAnchorElement>("[data-page-link]").forEach(navLink => {
+      const selected = navLink.dataset.pageLink === page;
+      navLink.classList.toggle("nav-link-active", selected);
+      if (selected) navLink.setAttribute("aria-current", "page");
+      else navLink.removeAttribute("aria-current");
+    });
+    document.querySelectorAll<HTMLElement>(".page-view").forEach(view => {
+      view.hidden = view.id !== `page-view-${page}`;
+    });
+    setPageNotice("");
+    if (selectedManagerId === null) return;
+
+    const requestVersion = ++pageRequestVersion;
+    try {
+      if (page === "players") {
+        await loadPlayerDirectory(requestVersion);
+        return;
+      }
+      if (page === "form") return;
+      if (page === "injuries" || page === "set-pieces") {
+        const toolName = page === "injuries" ? "get_injury_report" : "get_set_piece_takers";
+        const response = await callMcpTool(toolName);
+        if (requestVersion !== pageRequestVersion) return;
+        if (page === "injuries") {
+          const parsed = injuryReportSchema.safeParse(response);
+          if (!parsed.success) throw new Error("The injury report returned data in an unexpected format.");
+          renderFullInjuryReport(parsed.data);
+        } else {
+          const parsed = setPieceReportSchema.safeParse(response);
+          if (!parsed.success) throw new Error("The set-piece report returned data in an unexpected format.");
+          renderFullSetPieceReport(parsed.data);
+        }
+        setPageNotice(page === "injuries" ? "League availability data loaded." : "League set-piece data loaded.", "success");
+        return;
+      }
+      if (page === "overview" || page === "planner" || page === "transfers" || page === "fixtures" || page === "rank") {
+        const plan = await getGameweekPlan();
+        if (requestVersion !== pageRequestVersion) return;
+        renderGameweekPlan(plan);
+        setPageNotice(`GW ${plan.gameweek} recommendations loaded.`, "success");
+      }
+    } catch (error) {
+      if (requestVersion !== pageRequestVersion) return;
+      setPageNotice(error instanceof Error ? error.message : "Unable to load this analysis.", "error");
+    }
+  };
+
+  const getGameweekPlan = async (): Promise<GameweekPlan> => {
+    if (gameweekPlan) return gameweekPlan;
+    if (selectedManagerId === null) throw new Error("Link an FPL team to build a gameweek plan.");
+    if (gameweekPlanPromise) return gameweekPlanPromise;
+    const managerId = selectedManagerId;
+    const managerVersion = teamRequestVersion;
+    const pending = (async () => {
+      setPageNotice("Loading the next-gameweek plan and FPL evidence…");
+      const parsed = gameweekPlanSchema.safeParse(
+        await callMcpTool("get_gameweek_plan", { team_id: managerId })
+      );
+      if (!parsed.success) throw new Error("The planner returned data in an unexpected format.");
+      if (managerVersion !== teamRequestVersion || managerId !== selectedManagerId) {
+        throw new Error("The selected team changed before its plan finished loading.");
+      }
+      gameweekPlan = parsed.data;
+      return gameweekPlan;
+    })();
+    gameweekPlanPromise = pending;
+    try {
+      return await pending;
+    } finally {
+      if (gameweekPlanPromise === pending) gameweekPlanPromise = null;
+    }
+  };
+
+  const loadPlayerDirectory = async (requestVersion = ++pageRequestVersion) => {
+    if (selectedManagerId === null) return;
+    const query = document.getElementById("player-search");
+    const position = document.getElementById("player-position");
+    const team = document.getElementById("player-team");
+    const availability = document.getElementById("player-availability");
+    const sort = document.getElementById("player-sort");
+    if (!(query instanceof HTMLInputElement)
+      || !(position instanceof HTMLSelectElement)
+      || !(team instanceof HTMLSelectElement)
+      || !(availability instanceof HTMLSelectElement)
+      || !(sort instanceof HTMLSelectElement)) return;
+    setPageNotice("Searching the FPL player pool…");
+    const parsed = playerDirectorySchema.safeParse(await callMcpTool("list_players", {
+      query: query.value.trim() || undefined,
+      position: position.value || undefined,
+      team_id: team.value ? Number(team.value) : undefined,
+      availability_filter: availability.value,
+      sort_by: sort.value,
+      page: playerDirectoryPage,
+      page_size: 50
+    }));
+    if (requestVersion !== pageRequestVersion) return;
+    if (!parsed.success) throw new Error("The player directory returned data in an unexpected format.");
+    const directory = parsed.data;
+    playerDirectoryPage = directory.page;
+    renderPlayerDirectory(directory);
+    setPageNotice(`${directory.total.toLocaleString()} players match these filters.`, "success");
+  };
+
+  const renderPlayerDirectory = (directory: PlayerDirectory) => {
+    const teamSelect = document.getElementById("player-team");
+    if (teamSelect instanceof HTMLSelectElement) {
+      const selectedTeam = teamSelect.value;
+      teamSelect.replaceChildren(new Option("All clubs", ""));
+      for (const team of directory.teams) teamSelect.add(new Option(team.name, String(team.id)));
+      teamSelect.value = directory.teams.some(team => String(team.id) === selectedTeam) ? selectedTeam : "";
+    }
+    const body = document.getElementById("players-body");
+    if (!(body instanceof HTMLTableSectionElement)) throw new Error("The player table is missing.");
+    body.replaceChildren();
+    for (const player of directory.players) {
+      const row = document.createElement("tr");
+      const nameCell = document.createElement("td");
+      const button = document.createElement("button");
+      button.className = "table-link";
+      button.type = "button";
+      button.dataset.playerId = String(player.player_id);
+      button.textContent = player.name;
+      nameCell.append(button);
+      row.append(nameCell);
+      appendCell(row, player.team);
+      appendCell(row, player.position);
+      appendCell(row, `£${player.price_m.toFixed(1)}m`);
+      appendCell(row, String(player.total_points));
+      appendCell(row, player.form.toFixed(1));
+      appendCell(row, player.minutes.toLocaleString());
+      appendCell(row, `${player.selected_by_percent.toFixed(1)}%`);
+      body.append(row);
+    }
+    if (!directory.players.length) appendEmptyRow(body, "No players match these filters.", 8);
+    setText("player-results-title", `${directory.total.toLocaleString()} players`);
+    setText("player-page-label", `Page ${directory.page} of ${directory.total_pages}`);
+    const previous = document.getElementById("players-prev");
+    const next = document.getElementById("players-next");
+    if (previous instanceof HTMLButtonElement) previous.disabled = directory.page <= 1;
+    if (next instanceof HTMLButtonElement) next.disabled = directory.page >= directory.total_pages;
+  };
+
+  const loadPlayerDetails = async (playerId: number) => {
+    if (selectedManagerId === null) return;
+    const panel = document.getElementById("player-detail");
+    if (!panel) return;
+    panel.hidden = false;
+    panel.textContent = "Loading player analysis…";
+    try {
+      const response = z.object({
+        player: playerCardSchema,
+        recent_history: z.array(z.object({ total_points: z.number(), round: z.number().int() }).passthrough())
+      }).passthrough().parse(await callMcpTool("get_player_analysis", { player_id: playerId }));
+      panel.replaceChildren();
+      const title = document.createElement("h3");
+      title.textContent = `${response.player.name} · ${response.player.team}`;
+      const summary = document.createElement("p");
+      summary.textContent = `£${response.player.price_m.toFixed(1)}m · ${response.player.position} · ${response.player.total_points} season points · ${response.player.points_per_game.toFixed(1)} points per game · ${response.player.form.toFixed(1)} form`;
+      const caveat = document.createElement("p");
+      caveat.className = "muted";
+      caveat.textContent = "Recent match data is descriptive; it is not a forecast.";
+      panel.append(title, summary, caveat);
+    } catch (error) {
+      panel.textContent = error instanceof Error ? error.message : "Unable to load player analysis.";
+    }
+  };
+
+  const renderGameweekPlan = (plan: GameweekPlan) => {
+    setText("stat-overall-points", plan.overall_points?.toLocaleString() ?? "—");
+    setText("stat-rank", plan.rank?.toLocaleString() ?? "—");
+    setText("plan-gameweek", `GW ${plan.gameweek}`);
+    setText("plan-squad-source", plan.gameweek === plan.squad_gameweek
+      ? "Squad snapshot for this gameweek"
+      : `Squad baseline: GW ${plan.squad_gameweek}`);
+    setText("plan-formation", plan.formation);
+    setText("plan-bank", plan.bank_m === null ? "—" : `£${plan.bank_m.toFixed(1)}m`);
+    setText("plan-rank", plan.rank?.toLocaleString() ?? "—");
+    setText("plan-captain", plan.captain.player.player.name);
+    setText("captain-score", plan.captain.player.recommendation_score.toFixed(1));
+    setText("plan-vice", plan.captain.vice_captain
+      ? `Vice-captain: ${plan.captain.vice_captain.player.name} · score ${plan.captain.vice_captain.recommendation_score.toFixed(1)}`
+      : "Vice-captain unavailable.");
+    setText("plan-method", plan.score_method);
+    setText("fixture-title", `GW ${plan.gameweek} fixtures`);
+    const notes = document.getElementById("plan-notes");
+    if (notes) {
+      notes.replaceChildren();
+      for (const note of plan.notes) {
+        const item = document.createElement("li");
+        item.textContent = note;
+        notes.append(item);
+      }
+    }
+    renderCaptainShortlist(plan);
+    renderPlannedPlayers("starting-xi-body", plan.starting_xi, false);
+    renderPlannedPlayers("bench-body", plan.bench, true);
+    renderTransferRows("planner-transfer-body", plan);
+    renderTransferRows("transfers-body", plan);
+    renderTargetFixtures(plan);
+    renderRankAndChips(plan);
+    renderInjuryWatch(plan);
+    renderSetPieceWatch(plan);
+    renderEvidenceCoverage(plan);
+  };
+
+  const renderCaptainShortlist = (plan: GameweekPlan) => {
+    const list = document.getElementById("captain-shortlist");
+    if (!list) return;
+    list.replaceChildren();
+    for (const [index, candidate] of plan.captain.shortlist.entries()) {
+      const item = document.createElement("li");
+      const fixture = candidate.target_gameweek_fixtures[0];
+      item.textContent = `${index + 1}. ${candidate.player.name} · ${candidate.recommendation_score.toFixed(1)}`
+        + (fixture ? ` · ${fixture.opponent} (${fixture.home ? "H" : "A"})` : "");
+      list.append(item);
+    }
+  };
+
+  const renderPlannedPlayers = (
+    bodyId: string,
+    entries: GameweekPlan["starting_xi"],
+    showOrder: boolean
+  ) => {
+    const body = document.getElementById(bodyId);
+    if (!(body instanceof HTMLTableSectionElement)) return;
+    body.replaceChildren();
+    entries.forEach((entry, index) => {
+      const row = document.createElement("tr");
+      const fixture = entry.target_gameweek_fixtures[0];
+      if (showOrder) appendCell(row, String(index + 1));
+      appendCell(row, entry.player.name);
+      appendCell(row, entry.player.position);
+      appendCell(row, entry.player.team);
+      if (!showOrder) appendCell(row, fixture ? `${fixture.opponent} · ${fixture.home ? "H" : "A"} · FDR ${fixture.difficulty}` : "Blank");
+      appendCell(row, entry.recommendation_score.toFixed(1));
+      appendCell(row, `${Math.round(entry.availability_probability * 100)}%`);
+      const components = entry.score_components;
+      appendCell(row, components
+        ? `Season ${components.season_output} · Form ${components.recent_form} · Attack ${components.attacking_involvement} · Fixture ${components.target_fixtures} · Set pieces ${components.set_piece_involvement}`
+        : "Score components unavailable");
+      body.append(row);
+    });
+    const columns = 7;
+    if (!entries.length) appendEmptyRow(body, "No players available.", columns);
+  };
+
+  const renderTransferRows = (bodyId: string, plan: GameweekPlan) => {
+    const body = document.getElementById(bodyId);
+    if (!(body instanceof HTMLTableSectionElement)) return;
+    body.replaceChildren();
+    for (const suggestion of plan.transfers.suggestions) {
+      const row = document.createElement("tr");
+      appendCell(row, `${suggestion.outgoing.name} · ${suggestion.outgoing.team}`);
+      appendCell(row, `${suggestion.incoming.name} · ${suggestion.incoming.team}`);
+      appendCell(row, `£${suggestion.selling_price_m.toFixed(1)}m`);
+      appendCell(row, `+${suggestion.score_gain.toFixed(1)}`);
+      if (bodyId === "transfers-body") appendCell(row, `${Math.round((suggestion.incoming.chance_of_playing_next_round ?? 100))}%`);
+      const fixture = suggestion.target_fixtures[0];
+      appendCell(row, fixture ? `${fixture.opponent} · ${fixture.home ? "H" : "A"}` : "Blank");
+      body.append(row);
+    }
+    if (!plan.transfers.suggestions.length) {
+      appendEmptyRow(body, "No affordable one-transfer upgrade improves the current gameweek score.", bodyId === "transfers-body" ? 6 : 5);
+    }
+  };
+
+  const renderTargetFixtures = (plan: GameweekPlan) => {
+    const allFixtures = document.getElementById("fixtures-body");
+    if (allFixtures instanceof HTMLTableSectionElement) {
+      allFixtures.replaceChildren();
+      for (const fixture of plan.all_target_fixtures) {
+        const row = document.createElement("tr");
+        appendCell(row, fixture.home_team);
+        appendCell(row, String(fixture.home_difficulty));
+        appendCell(row, fixture.away_team);
+        appendCell(row, String(fixture.away_difficulty));
+        appendCell(row, fixture.kickoff_time ? formatDateTime(fixture.kickoff_time) : "Time TBC");
+        appendCell(row, fixture.finished ? "Finished" : "Upcoming");
+        allFixtures.append(row);
+      }
+      if (!plan.all_target_fixtures.length) appendEmptyRow(allFixtures, "No fixtures are currently listed for this gameweek.", 6);
+    }
+    const squadFixtures = document.getElementById("squad-fixtures-body");
+    if (squadFixtures instanceof HTMLTableSectionElement) {
+      squadFixtures.replaceChildren();
+      for (const fixture of plan.fixtures) {
+        const row = document.createElement("tr");
+        appendCell(row, fixture.team);
+        appendCell(row, `GW ${fixture.gameweek}`);
+        appendCell(row, fixture.opponent);
+        appendCell(row, fixture.home ? "Home" : "Away");
+        appendCell(row, String(fixture.difficulty));
+        squadFixtures.append(row);
+      }
+      if (!plan.fixtures.length) appendEmptyRow(squadFixtures, "No upcoming squad fixtures available.", 5);
+    }
+  };
+
+  const renderRankAndChips = (plan: GameweekPlan) => {
+    setText("rank-page-rank", plan.rank_context.overall_rank?.toLocaleString() ?? "—");
+    setText("rank-page-points", plan.rank_context.overall_points?.toLocaleString() ?? "—");
+    setText("saved-captain", plan.rank_context.saved_captain?.name ?? "—");
+    setText("saved-captain-note", plan.rank_context.saved_captain
+      ? `Saved squad baseline: GW ${plan.squad_gameweek}`
+      : "No saved captain in the baseline squad");
+    setText("active-chip", plan.chips.active_chip ?? "None");
+    const usedChips = document.getElementById("used-chips");
+    if (usedChips) {
+      usedChips.replaceChildren();
+      for (const chip of plan.chips.used_chips) {
+        const item = document.createElement("li");
+        item.textContent = `${chip.chip} · GW ${chip.gameweek}`;
+        usedChips.append(item);
+      }
+      if (!plan.chips.used_chips.length) {
+        const item = document.createElement("li");
+        item.textContent = "No used chips returned by FPL yet.";
+        usedChips.append(item);
+      }
+    }
+    const differentials = document.getElementById("differentials-body");
+    if (differentials instanceof HTMLTableSectionElement) {
+      differentials.replaceChildren();
+      for (const candidate of plan.rank_context.low_ownership_options.slice(0, 15)) {
+        const row = document.createElement("tr");
+        appendCell(row, candidate.player.name);
+        appendCell(row, candidate.player.team);
+        appendCell(row, `${candidate.player.ownership_pct.toFixed(1)}%`);
+        appendCell(row, candidate.recommendation_score.toFixed(1));
+        appendCell(row, `${Math.round(candidate.availability_probability * 100)}%`);
+        differentials.append(row);
+      }
+      if (!plan.rank_context.low_ownership_options.length) appendEmptyRow(differentials, "No low-ownership options in the current squad.", 5);
+    }
+    const chipFixtures = document.getElementById("chip-fixtures-body");
+    if (chipFixtures instanceof HTMLTableSectionElement) {
+      chipFixtures.replaceChildren();
+      for (const gameweek of plan.chips.upcoming_fixture_counts) {
+        for (const team of gameweek.fixtures) {
+          const row = document.createElement("tr");
+          appendCell(row, `GW ${gameweek.gameweek}`);
+          appendCell(row, team.team);
+          appendCell(row, String(team.fixture_count));
+          chipFixtures.append(row);
+        }
+      }
+      if (!chipFixtures.rows.length) appendEmptyRow(chipFixtures, "No future fixture counts are available.", 3);
+    }
+  };
+
+  const renderInjuryWatch = (plan: GameweekPlan) => {
+    const body = document.getElementById("injuries-body");
+    if (!(body instanceof HTMLTableSectionElement)) return;
+    body.replaceChildren();
+    for (const entry of plan.injury_watch) {
+      const row = document.createElement("tr");
+      appendCell(row, entry.player.name);
+      appendCell(row, entry.player.team);
+      appendCell(row, entry.status);
+      appendCell(row, entry.chance_of_playing_next_round === null
+        ? "Unknown"
+        : `${entry.chance_of_playing_next_round}%`);
+      appendCell(row, entry.news || "No FPL news provided");
+      body.append(row);
+    }
+    if (!plan.injury_watch.length) appendEmptyRow(body, "No flagged availability or news entries in the linked squad.", 5);
+  };
+
+  const renderFullInjuryReport = (report: z.infer<typeof injuryReportSchema>) => {
+    const body = document.getElementById("injuries-body");
+    if (!(body instanceof HTMLTableSectionElement)) return;
+    body.replaceChildren();
+    for (const entry of report.players) {
+      const row = document.createElement("tr");
+      appendCell(row, entry.name);
+      appendCell(row, entry.team ?? "—");
+      appendCell(row, entry.status);
+      appendCell(row, entry.chance_of_playing_next_round === null
+        ? "Unknown"
+        : `${entry.chance_of_playing_next_round}%`);
+      appendCell(row, entry.news || "No FPL news provided");
+      body.append(row);
+    }
+    if (!report.players.length) appendEmptyRow(body, "No injury or availability news is currently flagged by FPL.", 5);
+  };
+
+  const renderSetPieceWatch = (plan: GameweekPlan) => {
+    const body = document.getElementById("set-pieces-body");
+    if (!(body instanceof HTMLTableSectionElement)) return;
+    body.replaceChildren();
+    for (const entry of plan.set_piece_takers) {
+      const row = document.createElement("tr");
+      appendCell(row, entry.player.name);
+      appendCell(row, entry.player.team);
+      appendCell(row, orderLabel(entry.penalties_order));
+      appendCell(row, orderLabel(entry.corners_and_indirect_freekicks_order));
+      appendCell(row, orderLabel(entry.direct_freekicks_order));
+      body.append(row);
+    }
+    if (!plan.set_piece_takers.length) appendEmptyRow(body, "No published set-piece orders for players in this squad.", 5);
+  };
+
+  const renderFullSetPieceReport = (report: z.infer<typeof setPieceReportSchema>) => {
+    const body = document.getElementById("set-pieces-body");
+    if (!(body instanceof HTMLTableSectionElement)) return;
+    body.replaceChildren();
+    for (const entry of report.players) {
+      const row = document.createElement("tr");
+      appendCell(row, entry.name);
+      appendCell(row, entry.team ?? "—");
+      appendCell(row, orderLabel(entry.penalties_order));
+      appendCell(row, orderLabel(entry.corners_and_indirect_freekicks_order));
+      appendCell(row, orderLabel(entry.direct_freekicks_order));
+      body.append(row);
+    }
+    if (!report.players.length) appendEmptyRow(body, "The FPL feed has no set-piece order data available.", 5);
+  };
+
+  const renderEvidenceCoverage = (plan: GameweekPlan) => {
+    const container = document.getElementById("evidence-coverage");
+    if (!container) return;
+    container.replaceChildren();
+    const groups: Array<[string, Array<{ tool: string; reason: string }>]> = [
+      ["applied", plan.evidence_coverage.applied],
+      ["not applicable", plan.evidence_coverage.not_applicable],
+      ["unavailable", plan.evidence_coverage.unavailable]
+    ];
+    for (const [state, entries] of groups) {
+      const group = document.createElement("section");
+      const title = document.createElement("h4");
+      title.textContent = state;
+      group.append(title);
+      const list = document.createElement("ul");
+      for (const entry of entries) {
+        const item = document.createElement("li");
+        const tool = document.createElement("strong");
+        tool.textContent = entry.tool;
+        const reason = document.createElement("span");
+        reason.textContent = entry.reason;
+        item.append(tool, reason);
+        list.append(item);
+      }
+      group.append(list);
+      container.append(group);
+    }
+  };
+
+  const searchPlayersForForm = async () => {
+    if (selectedManagerId === null) return;
+    const query = document.getElementById("form-player-search");
+    const results = document.getElementById("form-player-results");
+    if (!(query instanceof HTMLInputElement) || !results) return;
+    results.textContent = "Searching players…";
+    try {
+      const parsed = playerDirectorySchema.safeParse(await callMcpTool("list_players", {
+        query: query.value.trim(),
+        page: 1,
+        page_size: 10,
+        sort_by: "points"
+      }));
+      if (!parsed.success) throw new Error("The player search returned an unexpected response.");
+      results.replaceChildren();
+      if (!parsed.data.players.length) {
+        results.textContent = "No players found. Try a different name or club.";
+        return;
+      }
+      for (const player of parsed.data.players) {
+        const button = document.createElement("button");
+        button.className = "form-player-option";
+        button.type = "button";
+        button.textContent = `${player.name} · ${player.team} · ${player.position}`;
+        button.addEventListener("click", () => void loadPlayerForm(player.player_id));
+        results.append(button);
+      }
+    } catch (error) {
+      results.textContent = error instanceof Error ? error.message : "Player search failed.";
+    }
+  };
+
+  const loadPlayerForm = async (playerId: number) => {
+    if (selectedManagerId === null) return;
+    setPageNotice("Loading recent player history…");
+    try {
+      const parsed = playerFormSchema.safeParse(await callMcpTool("get_player_form", {
+        player_id: playerId,
+        gameweeks: 8
+      }));
+      if (!parsed.success) throw new Error("The player form tool returned an unexpected response.");
+      const result = parsed.data;
+      const card = document.getElementById("player-form-card");
+      const body = document.getElementById("form-history-body");
+      if (!card || !(body instanceof HTMLTableSectionElement)) return;
+      card.hidden = false;
+      setText("form-player-title", `${result.player.name} · ${result.player.team}`);
+      body.replaceChildren();
+      for (const match of result.recent_history) {
+        const row = document.createElement("tr");
+        appendCell(row, `GW ${match.round}`);
+        appendCell(row, match.opponent);
+        appendCell(row, match.was_home ? "Home" : "Away");
+        appendCell(row, String(match.minutes));
+        appendCell(row, String(match.total_points));
+        appendCell(row, String(match.goals_scored));
+        appendCell(row, String(match.assists));
+        appendCell(row, String(match.bonus));
+        body.append(row);
+      }
+      if (!result.recent_history.length) appendEmptyRow(body, "No completed match history is available.", 8);
+      setPageNotice("Recent FPL match history loaded.", "success");
+    } catch (error) {
+      setPageNotice(error instanceof Error ? error.message : "Unable to load player form.", "error");
+    }
+  };
+
+  const appendEmptyRow = (body: HTMLTableSectionElement, message: string, columns: number) => {
+    const row = document.createElement("tr");
+    appendCell(row, message, columns);
+    body.append(row);
+  };
+
+  const orderLabel = (order: number | null) => order === null ? "—" : `${order}${order === 1 ? "st" : order === 2 ? "nd" : order === 3 ? "rd" : "th"}`;
+
+  const renderTeam = (team: TeamData) => {
+    const latest = team.latest_snapshot;
+    const lastGameweek = team.recent_gameweeks[0];
+    const displayName = team.manager.display_name || `FPL team ${team.manager.fpl_manager_id}`;
+    setText("season-label", `SEASON ${team.season_id}`);
+    setText("team-title", displayName);
+    setText("stat-points", lastGameweek ? String(lastGameweek.points) : "—");
+    setText("stat-gameweek", lastGameweek ? `Gameweek ${lastGameweek.gameweek}` : "No gameweek results yet");
+    setText("stat-overall-points", "—");
+    setText("stat-rank", lastGameweek?.overall_rank ? lastGameweek.overall_rank.toLocaleString() : "—");
+    setText("stat-value", latest?.team_value_m === null || latest?.team_value_m === undefined ? "—" : `£${latest.team_value_m.toFixed(1)}m`);
+    setText("stat-bank", latest?.bank_m === null || latest?.bank_m === undefined ? "Bank —" : `Bank £${latest.bank_m.toFixed(1)}m`);
+    setText("snapshot-time", latest ? `GW ${latest.gameweek} · ${formatDate(latest.captured_at)}` : "No snapshot");
+    setText("last-sync", team.last_synced_at ? `Last synced ${formatDate(team.last_synced_at)}` : "Sync time unavailable");
+
+    const squadBody = document.getElementById("squad-body");
+    if (!(squadBody instanceof HTMLTableSectionElement)) throw new Error("The squad table is missing.");
+    squadBody.replaceChildren();
+    for (const slot of latest?.squad ?? []) {
+      const row = document.createElement("tr");
+      const player = slot.player;
+      appendCell(row, player?.web_name ?? "Unavailable");
+      appendCell(row, player?.team?.short_name ?? "—");
+      appendCell(row, positionLabel(player?.element_type));
+      appendCell(row, player ? `£${player.price_m.toFixed(1)}m` : "—");
+      appendCell(row, slot.is_captain ? "Captain" : slot.is_vice_captain ? "Vice" : `×${slot.multiplier}`);
+      squadBody.append(row);
+    }
+    if (!latest?.squad.length) {
+      const row = document.createElement("tr");
+      appendCell(row, "No squad snapshot is available yet.", 5);
+      squadBody.append(row);
+    }
+
+    const gameweekBody = document.getElementById("gameweek-body");
+    if (!(gameweekBody instanceof HTMLTableSectionElement)) throw new Error("The gameweek table is missing.");
+    gameweekBody.replaceChildren();
+    for (const result of team.recent_gameweeks) {
+      const row = document.createElement("tr");
+      appendCell(row, `GW ${result.gameweek}`);
+      appendCell(row, String(result.points));
+      appendCell(row, `${result.transfers_made ?? 0} · −${result.transfer_cost ?? 0}`);
+      appendCell(row, result.overall_rank ? result.overall_rank.toLocaleString() : "—");
+      gameweekBody.append(row);
+    }
+    if (!team.recent_gameweeks.length) {
+      const row = document.createElement("tr");
+      appendCell(row, "No gameweek history yet.", 4);
+      gameweekBody.append(row);
+    }
+  };
+
+  const appendCell = (row: HTMLTableRowElement, text: string, colSpan = 1) => {
+    const cell = document.createElement("td");
+    cell.textContent = text;
+    if (colSpan > 1) cell.colSpan = colSpan;
+    row.append(cell);
+  };
+
+  const positionLabel = (position: number | undefined) => {
+    switch (position) {
+      case 1: return "GK";
+      case 2: return "DEF";
+      case 3: return "MID";
+      case 4: return "FWD";
+      default: return "—";
+    }
+  };
+
+  const formatDate = (value: string) => {
+    const date = new Date(value);
+    return Number.isNaN(date.getTime())
+      ? value
+      : new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(date);
+  };
+
+  const formatDateTime = (value: string) => {
+    const date = new Date(value);
+    return Number.isNaN(date.getTime())
+      ? value
+      : new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(date);
+  };
+
+  const signOut = async () => {
+    try {
+      const { error } = await supabase.auth.signOut();
+      if (error) setNotice("team-notice", error.message, "error");
+    } catch (error) {
+      setNotice("team-notice", error instanceof Error ? error.message : "Unable to sign out.", "error");
+    }
+  };
+
+  const bootstrap = async () => {
+    const { data, error } = await supabase.auth.getSession();
+    if (error) {
+      renderAuth();
+      setNotice("auth-notice", error.message, "error");
+      return;
+    }
+    session = data.session;
+    if (session) renderDashboard();
+    else renderAuth();
+  };
+
+  supabase.auth.onAuthStateChange((_event, nextSession) => {
+    const previousUserId = session?.user.id ?? null;
+    const nextUserId = nextSession?.user.id ?? null;
+    session = nextSession;
+    if (previousUserId !== nextUserId) {
+      teamRequestVersion += 1;
+      managers = [];
+      selectedManagerId = null;
+      if (session) renderDashboard();
+      else renderAuth();
+    }
+  });
+
+  void bootstrap();
+}

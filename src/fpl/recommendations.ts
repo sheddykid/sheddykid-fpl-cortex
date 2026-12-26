@@ -1,0 +1,73 @@
+export type GameweekSignals = {
+  id: number;
+  points_per_game: number;
+  form: number;
+  expected_goal_involvements_per_start: number;
+  fixture_ease: number;
+  set_piece_involvement: number;
+  availability: number;
+  minutes: number;
+};
+
+export type GameweekScore = {
+  score: number;
+  components: {
+    season_output: number;
+    recent_form: number;
+    attacking_involvement: number;
+    target_fixtures: number;
+    set_piece_involvement: number;
+    availability: number;
+    minutes_reliability: number;
+  };
+};
+
+export const gameweekScoreWeights = {
+  season_output: 0.35,
+  recent_form: 0.2,
+  attacking_involvement: 0.2,
+  target_fixtures: 0.15,
+  set_piece_involvement: 0.1
+} as const;
+
+function percentile(value: number, population: number[]): number {
+  if (population.length < 2) return 50;
+  const below = population.filter(candidate => candidate < value).length;
+  const equal = population.filter(candidate => candidate === value).length;
+  return ((below + (equal - 1) / 2) / (population.length - 1)) * 100;
+}
+
+export function scoreGameweekPlayers(players: GameweekSignals[]): Map<number, GameweekScore> {
+  const populations = {
+    season_output: players.map(player => player.points_per_game),
+    recent_form: players.map(player => player.form),
+    attacking_involvement: players.map(player => player.expected_goal_involvements_per_start),
+    target_fixtures: players.map(player => player.fixture_ease),
+    set_piece_involvement: players.map(player => player.set_piece_involvement)
+  };
+
+  return new Map(players.map(player => {
+    const components = {
+      season_output: percentile(player.points_per_game, populations.season_output),
+      recent_form: percentile(player.form, populations.recent_form),
+      attacking_involvement: percentile(
+        player.expected_goal_involvements_per_start,
+        populations.attacking_involvement
+      ),
+      target_fixtures: percentile(player.fixture_ease, populations.target_fixtures),
+      set_piece_involvement: percentile(
+        player.set_piece_involvement,
+        populations.set_piece_involvement
+      ),
+      availability: Math.max(0, Math.min(1, player.availability)),
+      minutes_reliability: Math.max(0, Math.min(1, player.minutes / 900))
+    };
+    const weightedEvidence = components.season_output * gameweekScoreWeights.season_output
+      + components.recent_form * gameweekScoreWeights.recent_form
+      + components.attacking_involvement * gameweekScoreWeights.attacking_involvement
+      + components.target_fixtures * gameweekScoreWeights.target_fixtures
+      + components.set_piece_involvement * gameweekScoreWeights.set_piece_involvement;
+    const score = weightedEvidence * components.availability * components.minutes_reliability;
+    return [player.id, { score: Math.round(score * 10) / 10, components }];
+  }));
+}

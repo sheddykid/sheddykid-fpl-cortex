@@ -1,4 +1,4 @@
-import { db, checked } from "./db.js";
+import { getDb, checked } from "./db.js";
 import { fplGet } from "./api.js";
 
 type FplPlayer = Record<string, any> & {
@@ -19,12 +19,12 @@ const cleanIdentity = (p: FplPlayer) => `${p.first_name} ${p.second_name}`.norma
 const positionName = (id: number) => ["", "goalkeeper", "defender", "midfielder", "forward"][id] ?? "unknown";
 
 async function upsertOne<T>(table: string, row: Record<string, unknown>, conflict: string): Promise<T> {
-  const data = await checked<any>(db.from(table).upsert(row, { onConflict: conflict }).select("*").single());
+  const data = await checked<any>(getDb().from(table).upsert(row, { onConflict: conflict }).select("*").single());
   return data as T;
 }
 async function upsertMany(table: string, rows: Record<string, unknown>[], conflict: string) {
   if (!rows.length) return [];
-  return checked<any[]>(db.from(table).upsert(rows, { onConflict: conflict }).select("*"));
+  return checked<any[]>(getDb().from(table).upsert(rows, { onConflict: conflict }).select("*"));
 }
 async function concurrencyMap<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
   const results: R[] = new Array(items.length);
@@ -45,8 +45,9 @@ export type SyncResult = {
   records_upserted: Record<string, number>; warnings: string[];
 };
 
-export async function syncManager(managerId: number): Promise<SyncResult> {
+export async function syncManager(managerId: number, ownerUserId?: string): Promise<SyncResult> {
   if (!Number.isInteger(managerId) || managerId <= 0) throw new Error("manager_id must be a positive FPL Team ID.");
+  const db = getDb();
   const run = await upsertOne<{ id: string }>("sync_runs", {
     sync_scope: "full", status: "running", source_metadata: { provider: "official_fpl_api", season: seasonCode, manager_id: managerId }
   }, "id");
@@ -137,10 +138,29 @@ export async function syncManager(managerId: number): Promise<SyncResult> {
     const savedFixtures = await upsertMany("fixtures", fixtureRows, "season_id,fpl_fixture_id");
     counts.fixtures = savedFixtures.length;
 
-    const manager = await upsertOne<{ id: string }>("managers", {
-      fpl_manager_id: managerId,
-      display_name: entry.name || `${entry.player_first_name} ${entry.player_last_name}`
-    }, "fpl_manager_id");
+    const displayName = entry.name || `${entry.player_first_name} ${entry.player_last_name}`;
+    let manager: { id: string };
+    if (ownerUserId) {
+      const { data, error } = await db.rpc("claim_manager", {
+        p_fpl_manager_id: managerId,
+        p_owner_user_id: ownerUserId,
+        p_display_name: displayName
+      });
+      if (error?.code === "P0001") {
+        throw new ManagerOwnershipConflictError();
+      }
+      if (error) throw new Error(error.message);
+      if (typeof data !== "string") throw new Error("Manager ownership claim returned no manager ID.");
+      manager = { id: data };
+    } else {
+      const { data, error } = await db.rpc("sync_manager_profile", {
+        p_fpl_manager_id: managerId,
+        p_display_name: displayName
+      });
+      if (error) throw new Error(error.message);
+      if (typeof data !== "string") throw new Error("Manager profile sync returned no manager ID.");
+      manager = { id: data };
+    }
     const managerSeason = await upsertOne<{ id: string }>("manager_seasons", {
       manager_id: manager.id, season_id: seasonId,
       started_gameweek: entry.started_event ?? null, last_synced_at: new Date().toISOString()
@@ -286,10 +306,20 @@ export async function syncManager(managerId: number): Promise<SyncResult> {
     return { manager_id: managerId, season: seasonCode, sync_run_id: run.id, records_upserted: counts, warnings };
   } catch (error) {
     const message = error instanceof Error ? error.message : "Unknown sync error";
-    await db.from("sync_runs").update({
+    const { error: updateError } = await db.from("sync_runs").update({
       status: "failed", completed_at: new Date().toISOString(), records_upserted: counts,
       error_message: message.slice(0, 8000)
     }).eq("id", run.id);
+    if (updateError) {
+      throw new Error(`Sync failed: ${message}; could not mark the sync run failed: ${updateError.message}`);
+    }
     throw error;
+  }
+}
+
+export class ManagerOwnershipConflictError extends Error {
+  constructor() {
+    super("This FPL team is already linked to another account.");
+    this.name = "ManagerOwnershipConflictError";
   }
 }
