@@ -40,6 +40,7 @@ type Bootstrap = { events:any[]; teams:any[]; elements:Player[]; element_types:a
 const pos = (id:number) => ["","Goalkeeper","Defender","Midfielder","Forward"][id] ?? "Unknown";
 const positionMap: Record<string, number> = { goalkeeper: 1, defender: 2, midfielder: 3, forward: 4 };
 const num = (v:unknown) => Number(v ?? 0);
+const normalizeSearch = (value:string) => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 const squadBasisNote = (target: number, source: number) => source === target
   ? ""
   : `GW${target} picks are not available yet; using the latest FPL squad from GW${source}. `;
@@ -115,7 +116,7 @@ const common = z.object({
   limit:z.number().int().min(1).max(25).optional(),
   page:z.number().int().min(1).max(1000).optional(),
   page_size:z.number().int().min(10).max(100).optional(),
-  sort_by:z.enum(["points","form","price","ownership","minutes"]).optional(),
+  sort_by:z.enum(["points","form","price","ownership","minutes","name","team","position","bonus"]).optional(),
   availability_filter:z.enum(["all","available","doubtful","unavailable"]).optional(),
   set_piece_only:z.boolean().optional()
 }).passthrough();
@@ -179,9 +180,11 @@ async function getMyTeam(userId: string, fplManagerId?: number) {
   );
   if (!managerSeason) throw new Error("This FPL team has not completed a successful season sync yet.");
 
-  const [results, snapshot] = await Promise.all([
+  const [results, transferHistory, snapshot] = await Promise.all([
     checked<any[]>(db.from("gameweek_results").select("*")
       .eq("manager_season_id", managerSeason.id).order("gameweek", { ascending: false }).limit(5)),
+    checked<any[]>(db.from("gameweek_results").select("gameweek,transfers_made")
+      .eq("manager_season_id", managerSeason.id).order("gameweek", { ascending: true })),
     checked<any>(db.from("squad_snapshots").select("*")
       .eq("manager_season_id", managerSeason.id).order("captured_at", { ascending: false }).limit(1).maybeSingle())
   ]);
@@ -232,6 +235,11 @@ async function getMyTeam(userId: string, fplManagerId?: number) {
     }
   }
 
+  let freeTransfers = 1;
+  for (const result of transferHistory.filter(row => row.gameweek < (currentGameweek ?? Number.MAX_SAFE_INTEGER))) {
+    freeTransfers = Math.min(5, Math.max(0, freeTransfers - Number(result.transfers_made ?? 0)) + 1);
+  }
+
   return {
     manager,
     season_id: managerSeason.season_id,
@@ -242,7 +250,8 @@ async function getMyTeam(userId: string, fplManagerId?: number) {
       overall_points: typeof liveEntry?.summary_overall_points === "number" ? liveEntry.summary_overall_points : null,
       overall_rank: typeof liveEntry?.summary_overall_rank === "number" ? liveEntry.summary_overall_rank : null,
       gameweek_rank: typeof liveEntry?.summary_event_rank === "number" ? liveEntry.summary_event_rank : null,
-      bank_m: typeof liveEntry?.last_deadline_bank === "number" ? liveEntry.last_deadline_bank / 10 : null
+      bank_m: typeof liveEntry?.last_deadline_bank === "number" ? liveEntry.last_deadline_bank / 10 : null,
+      free_transfers: freeTransfers
     },
     last_synced_at: managerSeason.last_synced_at,
     latest_snapshot: snapshot ? {
@@ -281,15 +290,14 @@ async function execute(name:string,a:any,userId?:string) {
   };
   switch(name) {
     case "list_players": {
-      const query = String(a.query ?? "").trim().toLowerCase();
+      const query = normalizeSearch(String(a.query ?? "").trim());
       const pageSize = a.page_size ?? 50;
       const requestedPage = a.page ?? 1;
       const filtered = all.filter(player => {
         const team = b.teams.find(candidate => candidate.id === player.team);
         const availability = availabilityProbability(player);
         const matchesQuery = !query
-          || `${player.web_name} ${player.first_name} ${player.second_name} ${team?.name ?? ""} ${team?.short_name ?? ""}`
-            .toLowerCase().includes(query);
+          || normalizeSearch(`${player.web_name} ${player.first_name} ${player.second_name} ${team?.name ?? ""} ${team?.short_name ?? ""}`).includes(query);
         const matchesPosition = !a.position || player.element_type === positionMap[a.position];
         const matchesTeam = !a.team_id || player.team === a.team_id;
         const matchesAvailability = !a.availability_filter
@@ -311,9 +319,14 @@ async function execute(name:string,a:any,userId?:string) {
         form: (left, right) => num(right.form) - num(left.form),
         price: (left, right) => right.now_cost - left.now_cost,
         ownership: (left, right) => num(right.selected_by_percent) - num(left.selected_by_percent),
-        minutes: (left, right) => right.minutes - left.minutes
+        minutes: (left, right) => right.minutes - left.minutes,
+        bonus: (left, right) => right.bonus - left.bonus,
+        name: (left, right) => left.web_name.localeCompare(right.web_name),
+        team: (left, right) => (b.teams.find(team => team.id === left.team)?.name ?? "").localeCompare(b.teams.find(team => team.id === right.team)?.name ?? ""),
+        position: (left, right) => left.element_type - right.element_type
       };
-      filtered.sort((left, right) => sorters[sortBy](left, right) || left.id - right.id);
+      const direction = a.sort_direction === "asc" ? -1 : 1;
+      filtered.sort((left, right) => direction * (sorters[sortBy](left, right) || left.id - right.id));
       const total = filtered.length;
       const totalPages = Math.max(1, Math.ceil(total / pageSize));
       const page = Math.min(requestedPage, totalPages);
@@ -376,11 +389,11 @@ async function execute(name:string,a:any,userId?:string) {
     }
     case "get_injury_report": {
       const ps=a.player_id?[find(a.player_id)]:all.filter(p=>p.team > 0 && b.teams.some(team => team.id === p.team)).filter(p=>!a.team_id||p.team===a.team_id).filter(p=>p.status!=="a"||p.news);
-      return {players:ps.map(p=>({name:p.web_name,team:b.teams.find(t=>t.id===p.team)?.name,status:p.status,chance_of_playing_next_round:p.chance_of_playing_next_round,news:p.news})),caveat:"FPL availability fields may lag press conferences; verify late team news."};
+      return {players:ps.map(p=>({player_id:p.id,name:p.web_name,team:b.teams.find(t=>t.id===p.team)?.name,status:p.status,chance_of_playing_next_round:p.chance_of_playing_next_round,news:p.news})),caveat:"FPL availability fields may lag press conferences; verify late team news."};
     }
     case "get_set_piece_takers": {
       const ps=all.filter(p=>(!a.team_id||p.team===a.team_id)&&(p.penalties_order||p.corners_and_indirect_freekicks_order||p.direct_freekicks_order));
-      return {players:ps.map(p=>({name:p.web_name,team:b.teams.find(t=>t.id===p.team)?.name,penalties_order:p.penalties_order,corners_and_indirect_freekicks_order:p.corners_and_indirect_freekicks_order,direct_freekicks_order:p.direct_freekicks_order})),note:"Ordering fields are official FPL feed indicators, not a guarantee the player takes the next set piece."};
+      return {players:ps.map(p=>({player_id:p.id,name:p.web_name,team:b.teams.find(t=>t.id===p.team)?.name,penalties_order:p.penalties_order,corners_and_indirect_freekicks_order:p.corners_and_indirect_freekicks_order,direct_freekicks_order:p.direct_freekicks_order})),note:"Ordering fields are official FPL feed indicators, not a guarantee the player takes the next set piece."};
     }
     case "get_tactical_roles": {
       const players = all.filter(p => !a.team_id || p.team === a.team_id)
