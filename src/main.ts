@@ -553,7 +553,7 @@ function startApp(root: HTMLDivElement) {
     root.innerHTML = `
       <main class="auth-layout">
         <section class="auth-story">
-          <a class="brand" href="/" aria-label="FPL Cortex home">
+          <a class="brand" href="/">
             <span class="brand-mark">FC</span><span>FPL CORTEX</span>
           </a>
           <div class="story-copy">
@@ -663,7 +663,7 @@ function startApp(root: HTMLDivElement) {
       <div class="dashboard-shell">
         <header class="topbar">
           <button id="nav-toggle" class="nav-toggle" type="button" aria-label="Open navigation" aria-expanded="false" aria-controls="main-sidebar">☰</button>
-          <a class="brand" href="/" aria-label="FPL Cortex home">
+          <a class="brand" href="/">
             <span class="brand-mark">FC</span><span>FPL CORTEX</span>
           </a>
           <div class="account-tools">
