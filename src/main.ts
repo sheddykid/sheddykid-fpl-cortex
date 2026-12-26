@@ -728,7 +728,7 @@ function startApp(root: HTMLDivElement) {
                   <div class="stat-grid">
                     <article class="stat-card"><span class="stat-label">Present gameweek</span><strong id="stat-points">—</strong><span id="stat-gameweek" class="stat-footnote">Current FPL gameweek</span></article>
                     <article class="stat-card"><span class="stat-label">Overall points</span><strong id="stat-overall-points">—</strong><span class="stat-footnote">Season total</span></article>
-                    <article class="stat-card"><span class="stat-label">Overall rank</span><strong id="stat-rank">—</strong><span id="stat-rank-trend" class="stat-footnote">Previous gameweek comparison</span></article>
+                    <article class="stat-card"><span class="stat-label">Overall rank</span><strong><span id="stat-rank">—</span><span id="stat-rank-trend" class="rank-trend" aria-hidden="true"></span></strong></article>
                     <article class="stat-card"><span class="stat-label">Team value</span><strong id="stat-value">—</strong><span id="stat-bank" class="stat-footnote">Bank —</span></article>
                   </div>
                   <div class="content-grid">
@@ -1854,26 +1854,41 @@ function startApp(root: HTMLDivElement) {
     setText("stat-rank", lastGameweek?.overall_rank ? lastGameweek.overall_rank.toLocaleString() : "—");
     const rankTrend = document.getElementById("stat-rank-trend");
     if (rankTrend) {
-      rankTrend.className = "stat-footnote rank-trend";
+      rankTrend.className = "rank-trend";
       rankTrend.hidden = false;
+      rankTrend.replaceChildren();
+      rankTrend.removeAttribute("aria-label");
+      rankTrend.removeAttribute("title");
+      const drawArrow = (direction: "up" | "down", label: string) => {
+        const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+        svg.setAttribute("viewBox", "0 0 24 24");
+        svg.setAttribute("width", "17");
+        svg.setAttribute("height", "17");
+        svg.setAttribute("fill", "none");
+        svg.setAttribute("stroke", "currentColor");
+        svg.setAttribute("stroke-width", "2.4");
+        svg.setAttribute("stroke-linecap", "round");
+        svg.setAttribute("stroke-linejoin", "round");
+        const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+        path.setAttribute("d", direction === "up" ? "M12 19V5M5 12l7-7 7 7" : "M12 5v14M19 12l-7 7-7-7");
+        svg.append(path);
+        rankTrend.append(svg);
+        rankTrend.setAttribute("role", "img");
+        rankTrend.setAttribute("aria-label", label);
+        rankTrend.title = label;
+      };
       if (lastGameweek?.overall_rank && previousGameweek?.overall_rank) {
         const change = previousGameweek.overall_rank - lastGameweek.overall_rank;
         if (change > 0) {
-          rankTrend.textContent = "↑";
-          rankTrend.setAttribute("aria-label", "Rank improved from the previous gameweek");
-          rankTrend.title = "Rank improved from the previous gameweek";
+          drawArrow("up", "Overall rank improved versus the previous completed gameweek");
           rankTrend.classList.add("rank-trend-positive");
         } else if (change < 0) {
-          rankTrend.textContent = "↓";
-          rankTrend.setAttribute("aria-label", "Rank declined from the previous gameweek");
-          rankTrend.title = "Rank declined from the previous gameweek";
+          drawArrow("down", "Overall rank worsened versus the previous completed gameweek");
           rankTrend.classList.add("rank-trend-negative");
         } else {
-          rankTrend.textContent = "";
           rankTrend.hidden = true;
         }
       } else {
-        rankTrend.textContent = "";
         rankTrend.hidden = true;
       }
     }
