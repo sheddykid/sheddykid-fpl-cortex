@@ -716,7 +716,6 @@ function startApp(root: HTMLDivElement) {
               <h3 id="sidebar-team-title">Loading team…</h3>
               <label class="sr-only" for="manager-select">Choose a linked FPL team</label>
               <select id="manager-select" hidden></select>
-              <div class="sidebar-account"><span id="account-email" class="account-email"></span></div>
             </div>
             <nav aria-label="Main navigation">${navigation}</nav>
             <div class="sidebar-tools">
@@ -802,7 +801,7 @@ function startApp(root: HTMLDivElement) {
                   </div>
                   <section class="content-card page-card">
                     <div class="card-heading"><div><p class="eyebrow">RECOMMENDED XI</p><h3>Starting lineup</h3></div></div>
-                    <div class="table-wrap"><table><thead><tr><th>Player</th><th>Position</th><th>Club</th><th>Fixture</th><th>Score</th><th>Availability</th></tr></thead><tbody id="starting-xi-body"></tbody></table></div>
+                    <div class="table-wrap"><table><thead><tr><th>Player</th><th>Position</th><th>Club</th><th>Fixture</th><th>FDR</th><th>Score</th><th>Availability</th></tr></thead><tbody id="starting-xi-body"></tbody></table></div>
                   </section>
                   <section class="content-card page-card">
                     <div class="card-heading"><div><p class="eyebrow">BENCH ORDER</p><h3>Substitutes</h3></div></div>
@@ -810,7 +809,7 @@ function startApp(root: HTMLDivElement) {
                   </section>
                   <section class="content-card page-card">
                     <div class="card-heading"><div><p class="eyebrow">TRANSFER IDEAS</p><h3>Affordable one-transfer options</h3></div></div>
-                    <div class="table-wrap"><table><thead><tr><th>Out</th><th>In</th><th>Sell price</th><th>Score gain</th><th>Next fixture</th></tr></thead><tbody id="planner-transfer-body"></tbody></table></div>
+                    <div class="table-wrap"><table><thead><tr><th>Out</th><th>In</th><th>Sell price</th><th>Score gain</th><th>Next fixture</th><th>FDR</th></tr></thead><tbody id="planner-transfer-body"></tbody></table></div>
                   </section>
                   <section class="content-card page-card">
                     <div class="card-heading"><div><p class="eyebrow">TEAM DIFFERENTIALS</p><h3>Recommended differentials for your squad</h3><p class="muted">Lower-owned alternatives that are affordable, available and score better than the player they could replace.</p></div></div>
@@ -954,7 +953,6 @@ function startApp(root: HTMLDivElement) {
       </div>
     `;
 
-    setText("account-email", session.user.email ?? "Signed in");
     applyTheme(document.documentElement.dataset.theme === "light" ? "light" : "dark");
     document.getElementById("theme-toggle")?.addEventListener("click", () => {
       applyTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
@@ -1538,12 +1536,16 @@ function startApp(root: HTMLDivElement) {
       appendCell(row, entry.player.name);
       appendCell(row, entry.player.position);
       appendCell(row, entry.player.team);
-      if (!showOrder) appendFixtureCell(row, fixture);
+      if (!showOrder) {
+        appendCell(row, fixture ? `${fixture.opponent} · ${fixture.home ? "H" : "A"}` : "Blank");
+        if (fixture) appendFdrCell(row, fixture.difficulty);
+        else appendCell(row, "—");
+      }
       appendCell(row, entry.recommendation_score.toFixed(1));
       appendCell(row, `${Math.round(entry.availability_probability * 100)}%`);
       body.append(row);
     });
-    const columns = showOrder ? 6 : 6;
+    const columns = showOrder ? 6 : 7;
     if (!entries.length) appendEmptyRow(body, "No players available.", columns);
   };
 
@@ -1559,11 +1561,15 @@ function startApp(root: HTMLDivElement) {
       appendCell(row, `+${suggestion.score_gain.toFixed(1)}`);
       if (bodyId === "transfers-body") appendCell(row, `${Math.round((suggestion.incoming.chance_of_playing_next_round ?? 100))}%`);
       const fixture = suggestion.target_fixtures[0];
-      appendFixtureCell(row, fixture);
+      appendCell(row, fixture ? `${fixture.opponent} · ${fixture.home ? "H" : "A"}` : "Blank");
+      if (bodyId === "planner-transfer-body") {
+        if (fixture) appendFdrCell(row, fixture.difficulty);
+        else appendCell(row, "—");
+      }
       body.append(row);
     }
     if (!plan.transfers.suggestions.length) {
-      appendEmptyRow(body, "No affordable one-transfer upgrade improves the current gameweek score.", bodyId === "transfers-body" ? 6 : 5);
+      appendEmptyRow(body, "No affordable one-transfer upgrade improves the current gameweek score.", bodyId === "transfers-body" ? 6 : 6);
     }
   };
 
@@ -2221,9 +2227,7 @@ function startApp(root: HTMLDivElement) {
       appendCell(row, `GW ${result.gameweek}`);
       appendCell(row, String(result.points));
       appendCell(row, `${result.transfers_made ?? 0} · −${result.transfer_cost ?? 0}`);
-      appendCell(row, result.gameweek_rank
-        ? result.gameweek_rank.toLocaleString()
-        : result.overall_rank ? result.overall_rank.toLocaleString() : "—");
+      appendCell(row, result.overall_rank ? result.overall_rank.toLocaleString() : "—");
       gameweekBody.append(row);
     }
     if (!team.recent_gameweeks.length) {

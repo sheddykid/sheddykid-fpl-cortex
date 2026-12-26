@@ -6,7 +6,7 @@ import { getDb, checked, SupabaseConfigurationError } from "../src/fpl/db.js";
 import { availabilityProbability, chooseStartingXI, selectionScore, sellingPriceTenths } from "../src/fpl/analysis.js";
 import { selectLinkedManager } from "../src/fpl/ownership.js";
 import { fplGet as get } from "../src/fpl/api.js";
-import { loadPicksWithFallback } from "../src/fpl/picks.js";
+import { applyTransfersToPicks, loadPicksWithFallback } from "../src/fpl/picks.js";
 import { gameweekScoreWeights, scoreGameweekPlayers } from "../src/fpl/recommendations.js";
 import { fetchCommunityEvidence } from "../src/fpl/community.js";
 
@@ -280,11 +280,25 @@ async function execute(name:string,a:any,userId?:string) {
     if (!a.team_id) throw new Error("team_id is required (public FPL Team ID).");
     const event = a.gameweek ?? nextGameweek(b);
     if (!event) throw new Error("No current or upcoming gameweek is available.");
-    const { squadGameweek, result } = await loadPicksWithFallback(
+    let { squadGameweek, result } = await loadPicksWithFallback(
       event,
       b.events.map(({ id, finished }) => ({ id, finished })),
       gameweek => entryPicks(a.team_id, gameweek)
     );
+    if (squadGameweek < event) {
+      try {
+        const transfers = await get<any[]>(`entry/${a.team_id}/transfers/`);
+        const updatedPicks = applyTransfersToPicks(result.picks, transfers, squadGameweek, event);
+        if (updatedPicks.length === result.picks.length) {
+          result = { ...result, picks: updatedPicks };
+          if (transfers.some(transfer => Number(transfer.event) > squadGameweek && Number(transfer.event) <= event)) {
+            squadGameweek = event;
+          }
+        }
+      } catch {
+        // Keep the completed-gameweek squad if transfer history is temporarily unavailable.
+      }
+    }
     const players = result.picks.map((pick: any) => find(pick.element));
     return { event, squadGameweek, result, players };
   };
