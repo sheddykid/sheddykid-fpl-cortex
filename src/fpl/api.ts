@@ -3,6 +3,119 @@ import { metric } from "@vercel/functions";
 const FPL_API = "https://fantasy.premierleague.com/api/";
 const memoryCache = new Map<string, { expiresAt: number; value: unknown }>();
 
+async function cachedBootstrap(): Promise<any | null> {
+  try {
+    const { checked, getDb } = await import("./db.js");
+    const db = getDb();
+    const season = await checked<any>(db.from("seasons").select("id").eq("is_current", true).limit(1).maybeSingle());
+    if (!season) return null;
+    const [teams, playerSeasons, fixtureRows] = await Promise.all([
+      checked<any[]>(db.from("teams").select("id,fpl_team_id,name,short_name").eq("season_id", season.id)),
+      checked<any[]>(db.from("player_seasons").select("*").eq("season_id", season.id)),
+      checked<any[]>(db.from("fixtures").select("gameweek,finished").eq("season_id", season.id))
+    ]);
+    const playerIds = [...new Set(playerSeasons.map(player => player.player_id))];
+    const players = playerIds.length
+      ? await checked<any[]>(db.from("players").select("id,first_name,second_name,web_name").in("id", playerIds))
+      : [];
+    const teamById = new Map(teams.map(team => [team.id, team.fpl_team_id]));
+    const playerById = new Map(players.map(player => [player.id, player]));
+    const elements = playerSeasons.map(player => {
+      const identity = playerById.get(player.player_id) ?? {};
+      return {
+        id: player.fpl_player_id,
+        web_name: identity.web_name ?? "Unknown",
+        first_name: identity.first_name ?? "",
+        second_name: identity.second_name ?? "",
+        team: teamById.get(player.team_id) ?? 0,
+        element_type: player.element_type,
+        now_cost: player.now_cost_tenths ?? 0,
+        total_points: player.total_points ?? 0,
+        points_per_game: String(player.points_per_game ?? 0),
+        selected_by_percent: String(player.selected_by_percent ?? 0),
+        minutes: player.minutes ?? 0,
+        goals_scored: player.goals_scored ?? 0,
+        assists: player.assists ?? 0,
+        clean_sheets: player.clean_sheets ?? 0,
+        bonus: player.bonus ?? 0,
+        form: String(player.form ?? 0),
+        status: player.status ?? "a",
+        chance_of_playing_next_round: player.chance_of_playing_next_round ?? null,
+        news: "",
+        ict_index: String(player.ict_index ?? 0),
+        expected_goals: String(player.expected_goals ?? 0),
+        expected_assists: String(player.expected_assists ?? 0),
+        expected_goal_involvements: String(player.expected_goal_involvements ?? 0),
+        expected_goals_conceded: String(player.expected_goals_conceded ?? 0),
+        yellow_cards: player.yellow_cards ?? 0,
+        red_cards: player.red_cards ?? 0,
+        penalties_order: player.penalties_order ?? null,
+        corners_and_indirect_freekicks_order: player.corners_and_indirect_freekicks_order ?? null,
+        direct_freekicks_order: player.direct_freekicks_order ?? null,
+        starts: player.starts ?? 0,
+        influence: String(player.influence ?? 0),
+        creativity: String(player.creativity ?? 0),
+        threat: String(player.threat ?? 0),
+        saves: player.saves ?? 0,
+        tackles: player.tackles ?? 0,
+        recoveries: player.recoveries ?? 0,
+        clearances_blocks_interceptions: player.clearances_blocks_interceptions ?? 0
+      };
+    });
+    return {
+      events: [...new Set(fixtureRows.map(fixture => fixture.gameweek).filter((gameweek): gameweek is number => Number.isInteger(gameweek)))].sort((left, right) => left - right).map(gameweek => ({
+        id: gameweek,
+        finished: fixtureRows.filter(fixture => fixture.gameweek === gameweek).every(fixture => fixture.finished),
+        is_current: false,
+        is_next: false
+      })),
+      teams: teams.map(team => ({
+        id: team.fpl_team_id,
+        name: team.name,
+        short_name: team.short_name,
+        strength_overall_home: team.strength_overall_home ?? 3,
+        strength_overall_away: team.strength_overall_away ?? 3,
+        strength_attack_home: team.strength_attack_home ?? 3,
+        strength_attack_away: team.strength_attack_away ?? 3,
+        strength_defence_home: team.strength_defence_home ?? 3,
+        strength_defence_away: team.strength_defence_away ?? 3
+      })),
+      elements,
+      element_types: []
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function cachedFixtures(): Promise<any[] | null> {
+  try {
+    const { checked, getDb } = await import("./db.js");
+    const db = getDb();
+    const season = await checked<any>(db.from("seasons").select("id").eq("is_current", true).limit(1).maybeSingle());
+    if (!season) return null;
+    const [teams, fixtures] = await Promise.all([
+      checked<any[]>(db.from("teams").select("id,fpl_team_id").eq("season_id", season.id)),
+      checked<any[]>(db.from("fixtures").select("*").eq("season_id", season.id))
+    ]);
+    const teamById = new Map(teams.map(team => [team.id, team.fpl_team_id]));
+    return fixtures.map(fixture => ({
+      id: fixture.fpl_fixture_id,
+      event: fixture.gameweek,
+      team_h: teamById.get(fixture.team_h_id),
+      team_a: teamById.get(fixture.team_a_id),
+      team_h_difficulty: fixture.difficulty_home,
+      team_a_difficulty: fixture.difficulty_away,
+      kickoff_time: fixture.kickoff_time,
+      finished: Boolean(fixture.finished),
+      team_h_score: fixture.team_h_score,
+      team_a_score: fixture.team_a_score
+    })).filter(fixture => fixture.team_h && fixture.team_a);
+  } catch {
+    return null;
+  }
+}
+
 export class FplApiError extends Error {
   readonly status: number;
 
@@ -37,7 +150,19 @@ export async function fplGet<T>(path: string): Promise<T> {
           await new Promise(resolve => setTimeout(resolve, retryAfter > 0 ? retryAfter * 1000 : 500 * (attempt + 1)));
           continue;
         }
-        if (!response.ok) throw new FplApiError(response.status, path);
+        if (!response.ok) {
+          if (response.status === 403 && ["bootstrap-static/", "fixtures/"].includes(path.replace(/^\//, ""))) {
+            const fallback = path.replace(/^\//, "") === "fixtures/"
+              ? await cachedFixtures()
+              : await cachedBootstrap();
+            if (fallback) {
+              memoryCache.set(url, { value: fallback, expiresAt: Date.now() + 30_000 });
+              outcome = "cached_fallback";
+              return fallback as T;
+            }
+          }
+          throw new FplApiError(response.status, path);
+        }
         const value = await response.json() as T;
         memoryCache.set(url, { value, expiresAt: Date.now() + 30_000 });
         outcome = "success";
