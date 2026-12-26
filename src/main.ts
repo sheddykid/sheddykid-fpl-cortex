@@ -717,12 +717,12 @@ function startApp(root: HTMLDivElement) {
               <label class="sr-only" for="manager-select">Choose a linked FPL team</label>
               <select id="manager-select" hidden></select>
               <div class="sidebar-account"><span id="account-email" class="account-email"></span></div>
-              <div class="sidebar-tools">
-                <button id="theme-toggle" class="theme-toggle" type="button"></button>
-                <button id="sign-out" class="button button-quiet" type="button">Sign out</button>
-              </div>
             </div>
             <nav aria-label="Main navigation">${navigation}</nav>
+            <div class="sidebar-tools">
+              <button id="theme-toggle" class="theme-toggle" type="button"></button>
+              <button id="sign-out" class="button button-quiet" type="button">Sign out</button>
+            </div>
             <div class="sidebar-footer"><span class="live-dot"></span> Official FPL data</div>
           </aside>
           <button id="sidebar-backdrop" class="sidebar-backdrop" type="button" aria-label="Close navigation"></button>
