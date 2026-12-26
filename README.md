@@ -1,71 +1,70 @@
-# Sheddykid FPL Cortex
+# FPL Cortex
 
-A personal-first Fantasy Premier League intelligence MCP, designed for a future multi-user public release.
+FPL Cortex is a Fantasy Premier League analytics site and Model Context Protocol (MCP) server. It combines official FPL data with a manager's linked squad to help plan the next gameweek, compare players, and evaluate transfers.
 
-## Current implementation
+The app uses Supabase Auth and stores its football data in the `fpl_cortex` schema of Supabase. It can share a Supabase project with another app without placing FPL tables in that app's schema.
 
-- User-facing FPL Cortex site: email sign-up/sign-in, owner-scoped team linking, squad snapshots, recent gameweeks and a responsive multi-page analytics workspace.
-- The site includes Overview, Gameweek Planner, All Players, Transfers, Fixtures & Teams, Rank & Chips, Injury Watch, Set Pieces and Player Form pages.
-- MCP endpoint: `/api/mcp` with 28 tools, including authenticated `get_my_team`, a paginated player catalogue and a complete upcoming-gameweek plan.
-- Official FPL data ingestion endpoint: `POST /api/sync`.
-- Database: dedicated `fpl_cortex` schema in Supabase.
-- Sync supports current season teams, player and player-season records, fixtures, a public manager profile, manager gameweek results, transfer records and historical/current squad-pick snapshots where the FPL API serves them.
-- Sync runs are logged in `fpl_cortex.sync_runs`; repeated imports upsert stable records rather than duplicating them.
-- The sync endpoint requires a bearer secret. It does not ask for or store an FPL password.
+## Features
 
-## Configure the Vercel environment
+- **Overview** — linked-team snapshot, live gameweek results, season points, rank, and recent history.
+- **Gameweek Planner** — target-gameweek starting XI, bench order, captain and vice-captain shortlist, transfer ideas, squad differentials, fixtures, rank and chip context.
+- **All Players** — searchable, filterable, sortable player catalogue with individual player profiles.
+- **Transfer Lab** — select a player from the squad, compare a same-position replacement, account for the available budget, and test chip options before making changes in FPL.
+- **Fixtures & Teams** — official FPL fixture difficulty, home/away context, and upcoming fixture runs.
+- **Rank & Chips**, **Injury Watch**, **Set Pieces**, and **Player Form** — separate views for squad strategy and supporting evidence.
+- Responsive navigation, dark and light themes, and mobile layouts.
+- An MCP endpoint with tools for player analysis, team planning, fixtures, transfers, availability, set pieces, rank context, and more.
+- Authenticated manager linking and daily scheduled refresh of linked teams.
 
-Set these server-side environment variables for Production and Preview as appropriate:
+## Recommendation method and limitations
 
-- `SUPABASE_URL`: Supabase project URL.
-- `SUPABASE_SERVICE_ROLE_KEY`: Supabase service-role key. Keep this secret; never use a `NEXT_PUBLIC_` prefix.
-- `FPL_SYNC_SECRET`: long random bearer secret used to protect the sync endpoint.
-- `FPL_SEASON_CODE`: optional season override, e.g. `2026/27`. If omitted, the server infers the season from the date.
-- `FPL_MANAGER_ID`: public FPL Team ID used by the scheduled sync.
-- `CRON_SECRET`: long random secret used to authenticate Vercel Cron requests. Configure this as a Vercel environment variable.
+The planner's relative 0–100 score combines season output (35%), recent form (20%), attacking involvement (20%), target-gameweek fixture ease (15%), and set-piece involvement (10%), then adjusts for availability and minutes reliability. It is a ranking heuristic, **not a prediction of expected FPL points**.
 
-The browser site also needs these Vite build variables in its Vercel environments:
+The planner distinguishes the target gameweek from the gameweek used as its squad baseline. If FPL has not published picks for the target, the plan uses the latest available squad data and reports that limitation. Recommendations and transfer comparisons are informational; review current FPL data and team news before acting.
 
-- `VITE_SUPABASE_URL`: the same Supabase project URL used by the server.
-- `VITE_SUPABASE_PUBLISHABLE_KEY`: the Supabase publishable (or legacy anon) key. This key is public by design; never expose `SUPABASE_SERVICE_ROLE_KEY` to the browser.
+Community evidence is collected from public RSS feeds (Reddit feeds by default, or feeds configured with `FPL_COMMUNITY_FEEDS`). Posts are opinions, not a representative poll or verified team news. The app includes source links and retrieval context when evidence is available; unavailable feeds do not prevent the planner from loading.
 
-In Supabase Dashboard, add `fpl_cortex` to **Project Settings → API → Exposed schemas** so the server-side Supabase client can address this schema. The schema's table grants remain backend-only: do not grant `anon` or `authenticated` access.
+The official FPL API is the primary data source. Availability can lag press conferences, historical picks may be missing, and tactical roles cannot be confirmed from FPL statistics alone. The app does not request or store FPL passwords.
 
-## Run a manager sync
+## Architecture
 
-Send a POST request to:
+- **Web app:** Vite, TypeScript, and Supabase Auth.
+- **Server/API:** Vercel Functions, including `/api/managers`, `/api/mcp`, and `/api/sync`.
+- **Data:** Supabase `fpl_cortex` schema. Server-side service-role access is used for ingestion and owner-scoped application queries; browser clients do not access FPL tables directly.
+- **MCP authentication:** Supabase Auth bearer tokens, with Supabase OAuth authorization support for compatible MCP clients.
+- **Migrations:** `supabase/migrations/` contains the reproducible schema baseline and manager ownership functions.
 
-```text
-https://YOUR-VERCEL-DOMAIN/api/sync
-Authorization: Bearer YOUR_FPL_SYNC_SECRET
-Content-Type: application/json
+## Configuration
 
-{"manager_id": 123456}
-```
+Configure these server-side environment variables in Vercel:
 
-`manager_id` is the public FPL Team ID, not a login credential. A successful response includes a sync run ID, record counts and any partial-ingestion warnings. Historical deadline snapshots are only imported once; the current gameweek receives a fresh live snapshot on each run.
+| Variable | Purpose |
+| --- | --- |
+| `SUPABASE_URL` | Supabase project URL. |
+| `SUPABASE_SERVICE_ROLE_KEY` | Supabase service-role key. Keep it server-side and secret. |
+| `FPL_SYNC_SECRET` | Bearer secret for manual `POST /api/sync` requests. |
+| `CRON_SECRET` | Bearer secret used to authenticate the scheduled sync. |
+| `FPL_SEASON_CODE` | Optional season override, such as `2026/27`; otherwise inferred from the date. |
+| `FPL_MANAGER_ID` | Optional legacy default manager ID for manual operations. Scheduled sync discovers linked managers. |
+| `FPL_COMMUNITY_FEEDS` | Optional comma-separated list of public RSS feed URLs. Defaults to the configured Reddit FantasyPL feeds. |
+| `MCP_RESOURCE_URL` | Optional public MCP resource URL when the app is behind a proxy or custom domain. |
 
-A Vercel Cron job is configured in `vercel.json` to run once daily at 05:00 UTC. It calls the same endpoint using an authenticated GET request and the `FPL_MANAGER_ID` environment variable. Change the schedule in `vercel.json` if a different capture time is needed.
+The browser build also requires:
 
-## Supabase Auth and manager ownership
+| Variable | Purpose |
+| --- | --- |
+| `VITE_SUPABASE_URL` | The Supabase project URL. |
+| `VITE_SUPABASE_PUBLISHABLE_KEY` | Supabase publishable key (or legacy anon key). This key is public by design. |
 
-The web site supports Supabase email/password sign-up and sign-in. The manager API and MCP endpoint require the resulting Supabase Auth access token in the `Authorization: Bearer <access_token>` header. Do not send FPL passwords to this service. New accounts use the shared Geolens Supabase Auth project; provider and signup settings are not changed by this implementation.
+Never expose `SUPABASE_SERVICE_ROLE_KEY` in a `VITE_` variable or browser bundle. Add `fpl_cortex` to **Supabase Dashboard → Project Settings → API → Exposed schemas** so the server-side client can use it. Do not grant `anon` or `authenticated` direct table access.
 
-If email confirmation is enabled, allow the FPL Cortex site origin as an Auth redirect URL in Supabase. This changes shared Geolens Auth settings and must be reviewed before applying. Production is publicly accessible; Vercel SSO protection remains enabled for Preview deployments.
+## Supabase Auth and linking an FPL team
 
-The site displays the actual season ID returned by the connected team data. The static fallback label shown before loading is generic; the dashboard must not be used to infer that a particular season is active without synced FPL data.
+Users sign in with Supabase email/password authentication. Allow the site's callback URL in Supabase Auth redirect settings if email confirmation is enabled.
 
-For example, a client using `@supabase/supabase-js` can obtain the token after sign-in:
+Link a public FPL team ID using the signed-in user's Supabase access token:
 
-```ts
-const { data, error } = await supabase.auth.signInWithPassword({ email, password });
-if (error || !data.session) throw error ?? new Error("No Supabase session.");
-const accessToken = data.session.access_token;
-```
-
-Link a public FPL team ID to the signed-in account:
-
-```text
+```http
 POST /api/managers
 Authorization: Bearer YOUR_SUPABASE_ACCESS_TOKEN
 Content-Type: application/json
@@ -73,28 +72,42 @@ Content-Type: application/json
 {"manager_id": 123456}
 ```
 
-The route validates the token, syncs the FPL data, and atomically assigns the manager row to that Supabase user. Repeating the same POST is idempotent and does not trigger another full sync. `GET /api/managers` returns only the signed-in user's linked managers. The `get_my_team` MCP tool reads that account's snapshots and results; if more than one manager is linked, supply the desired public `team_id`. A manager row can be linked to only one Supabase user, while a user may link multiple managers.
+The route validates the token, syncs the team, and claims the manager row for that Supabase user. A team can be linked to only one Supabase user; a user can link multiple teams. `GET /api/managers` returns only the signed-in user's linked teams. If multiple teams are linked, provide the desired `team_id` to `get_my_team` or `get_gameweek_plan`.
 
-This association is **not proof of FPL account ownership**: FPL Team IDs and the data returned by the public FPL API are public. Users can associate a public Team ID with their account, but this service does not verify the FPL account holder. Do not treat the association as an identity or privacy boundary for data FPL itself makes public.
+Linking a public FPL ID does **not** verify control of that FPL account. FPL team IDs and the data available through the public FPL API are not private credentials.
 
-The MCP endpoint accepts Supabase bearer tokens directly; it does not implement MCP OAuth. MCP clients other than the web site must obtain and refresh their Supabase Auth access tokens themselves and attach the current token to each request. Keep tokens private.
+## MCP and OAuth
 
-The daily cron remains a single-manager sync driven by `FPL_MANAGER_ID`; linked users are synced when they link their team, but multi-user scheduled refresh is not yet implemented. The current Vercel project has the server-side configuration required for this single-manager cron.
+The MCP endpoint is `/api/mcp`. Clients can authenticate with a Supabase Auth access token. The app also exposes OAuth protected-resource metadata at `/.well-known/oauth-protected-resource` and an `/oauth/consent` approval page.
 
-## Local development
+To enable Supabase OAuth for MCP clients:
 
-Requires Node.js 22+ and the Vercel CLI.
+1. Enable **Authentication → OAuth Server** in the Supabase project.
+2. Configure the authorization path as `/oauth/consent`.
+3. Optionally enable dynamic client registration.
+4. Set `MCP_RESOURCE_URL` to the public `/api/mcp` URL if required by your deployment or proxy.
 
-```bash
-npm install
-npm run typecheck
-npm test
-npm run dev
+OAuth clients should use PKCE and request only the access needed for the FPL Cortex MCP. Keep access and refresh tokens private.
+
+## Scheduled and manual data sync
+
+A Vercel Cron job calls `GET /api/sync` daily at 05:00 UTC. It authenticates with `CRON_SECRET` and refreshes each manager linked to a Supabase user. Managers are synced sequentially; the response reports individual failures.
+
+For a manual sync, send:
+
+```http
+POST /api/sync
+Authorization: Bearer YOUR_FPL_SYNC_SECRET
+Content-Type: application/json
+
+{"manager_id": 123456}
 ```
 
-## MCP tool interface
+`manager_id` is a public FPL Team ID, not an FPL password. Sync results are recorded in `fpl_cortex.sync_runs`; stable records are upserted to avoid duplication. Historical deadline snapshots are imported where available, and the current gameweek can receive a fresh live snapshot.
 
-The MCP exposes these 28 tools:
+## MCP tools
+
+The MCP exposes 28 tools:
 
 1. `list_players`
 2. `get_player_analysis`
@@ -125,27 +138,27 @@ The MCP exposes these 28 tools:
 27. `analyse_rank_strategy`
 28. `get_my_team`
 
-Public analytics use the official FPL API; `get_my_team` reads the authenticated user's owner-scoped Supabase records. The community-consensus tool remains unavailable until external sources and citation storage are configured. Points, transfer, lineup and captain outputs are transparent heuristics, not calibrated predictions.
+Public player and fixture analysis uses the official FPL API. `get_my_team` and the team-specific planner require authentication and confirm that the requested team is linked to the signed-in user.
 
-The gameweek plan scores the full player pool using season output (35%), recent form (20%), attacking involvement (20%), target-gameweek fixture ease (15%) and set-piece involvement (10%), multiplied by availability and minutes reliability. It returns a relative 0–100 index, not expected FPL points. The report distinguishes the target gameweek from an older squad baseline when the upcoming picks have not been published; it also identifies applied, inapplicable and unavailable evidence rather than inventing community data.
+## Local development
 
-## Data and evidence principles
+Requires Node.js 22 or later and the Vercel CLI. Install dependencies and configure the environment variables above before starting the full app.
 
-- Official FPL API is the initial live data source.
-- Results and sync runs carry retrieval timestamps.
-- Historical picks may be unavailable for some gameweeks; partial syncs report these gaps rather than inventing lineups.
-- Transfers involving a player no longer present in the current bootstrap may be skipped from the relational transfer table and reported as warnings.
-- FPL availability fields can lag press conferences; late team news needs corroboration.
-- Predictions must expose their method, assumptions and uncertainty.
-- No invented injury, tactical, price or community information.
+```bash
+npm install
+npm run typecheck
+npm test
+npm run build
+npm run dev
+```
 
-## Security
+`npm run dev:ui` starts the Vite-only frontend; API routes require `npm run dev` (`vercel dev`).
 
-- Manager squad access uses public FPL Team IDs; no FPL account password is required.
-- Keep the Supabase service-role key and FPL sync secret server-side.
-- The manual sync endpoint rejects requests without its bearer secret; MCP and manager routes validate Supabase Auth access tokens.
-- RLS is enabled on FPL Cortex tables, and `anon`/`authenticated` have no table grants. The backend service role performs ingestion and all owner-scoped queries.
-- `fpl_cortex.claim_manager` is executable only by `service_role`; its conditional upsert prevents a linked manager from being reassigned to another user.
-- Keep `SUPABASE_SERVICE_ROLE_KEY` as a server-side Vercel Secret; never paste it into chat or commit it.
-- The single-manager daily cron requires `FPL_MANAGER_ID`. Multi-user scheduled refresh is not implemented.
-- All schema changes are confined to `fpl_cortex`; Geolens tables and shared Auth settings are unchanged.
+## Security and data boundaries
+
+- The service-role key, sync secret, and cron secret are server-side only.
+- Manager and MCP routes validate Supabase Auth bearer tokens.
+- RLS is enabled on FPL Cortex tables, and direct `anon`/`authenticated` table grants are not used by the app.
+- Manager ownership is claimed through a `service_role`-only database function that prevents reassignment to another user.
+- All FPL tables and migrations are scoped to `fpl_cortex`; Geolens tables and shared Auth settings are separate.
+- No FPL account password is requested, transmitted, or stored.
