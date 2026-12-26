@@ -183,7 +183,7 @@ async function getMyTeam(userId: string, fplManagerId?: number) {
     const seasonPlayerIds = snapshotPlayers.map(row => row.player_season_id);
     if (seasonPlayerIds.length) {
       const playerSeasons = await checked<any[]>(
-        db.from("player_seasons").select("id,player_id,fpl_player_id,element_type,team_id,now_cost_tenths,status")
+        db.from("player_seasons").select("id,player_id,fpl_player_id,element_type,team_id,now_cost_tenths,status,chance_of_playing_next_round,yellow_cards,red_cards")
           .in("id", seasonPlayerIds)
       );
       const playerBySeasonId = new Map(playerSeasons.map(row => [row.id, row]));
@@ -207,9 +207,13 @@ async function getMyTeam(userId: string, fplManagerId?: number) {
           selling_price_tenths: row.selling_price_tenths,
           player: player ? {
             ...player,
+            fpl_player_id: seasonPlayer.fpl_player_id,
             element_type: seasonPlayer.element_type,
             price_m: seasonPlayer.now_cost_tenths / 10,
             status: seasonPlayer.status,
+            chance_of_playing_next_round: seasonPlayer.chance_of_playing_next_round,
+            yellow_cards: seasonPlayer.yellow_cards ?? 0,
+            red_cards: seasonPlayer.red_cards ?? 0,
             team: seasonPlayer.team_id ? teamById.get(seasonPlayer.team_id) ?? null : null
           } : null
         };

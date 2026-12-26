@@ -678,6 +678,43 @@ a {
   line-height: 1.55;
 }
 
+.text-link {
+  display: inline-block;
+  margin-top: 10px;
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.rank-trend {
+  display: block;
+  font-weight: 700;
+}
+
+.rank-trend-positive {
+  color: #b9e879;
+}
+
+.rank-trend-negative {
+  color: #ff8f8f;
+}
+
+.transfer-result {
+  display: grid;
+  gap: 8px;
+  min-height: 24px;
+  margin-top: 20px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: rgb(8 20 30 / 55%);
+}
+
+.transfer-result h3,
+.transfer-result p {
+  margin: 0;
+}
+
 .connect-form {
   display: flex;
   gap: 9px;
