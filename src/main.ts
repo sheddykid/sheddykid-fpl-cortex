@@ -1415,17 +1415,55 @@ function startApp(root: HTMLDivElement) {
         recent_history: z.array(z.object({ total_points: z.number(), round: z.number().int() }).passthrough())
       }).passthrough().parse(await callMcpTool("get_player_analysis", { player_id: playerId }));
       panel.replaceChildren();
+      const profile = document.createElement("div");
+      profile.className = "player-profile";
+      const kicker = document.createElement("p");
+      kicker.className = "eyebrow";
+      kicker.textContent = `${response.player.position} · ${response.player.team}`;
       const title = document.createElement("h3");
       title.id = "player-modal-title";
-      title.textContent = `${response.player.name} · ${response.player.team}`;
-      const summary = document.createElement("p");
-      summary.textContent = `£${response.player.price_m.toFixed(1)}m · ${response.player.position} · ${response.player.total_points} season points · ${response.player.points_per_game.toFixed(1)} points per game · ${response.player.form.toFixed(1)} form`;
-      const stats = document.createElement("p");
-      stats.textContent = `Minutes ${response.player.minutes.toLocaleString()} · Bonus ${response.player.bonus ?? 0} · Selected by ${response.player.ownership_pct.toFixed(1)}% · Availability ${response.player.chance_of_playing_next_round ?? "unknown"}%`;
+      title.textContent = response.player.name;
+      const badges = document.createElement("div");
+      badges.className = "player-profile-badges";
+      const priceBadge = document.createElement("span");
+      priceBadge.textContent = `£${response.player.price_m.toFixed(1)}m`;
+      const statusBadge = document.createElement("span");
+      statusBadge.textContent = response.player.status === "a" ? "Available" : `Status ${response.player.status.toUpperCase()}`;
+      statusBadge.className = response.player.status === "a" ? "profile-badge profile-badge-positive" : "profile-badge profile-badge-warning";
+      badges.append(priceBadge, statusBadge);
+      const headline = document.createElement("div");
+      headline.className = "player-profile-headline";
+      headline.innerHTML = `<strong>${response.player.total_points}</strong><span>season points</span><strong>${response.player.form.toFixed(1)}</strong><span>current form</span>`;
+      const statGrid = document.createElement("div");
+      statGrid.className = "player-profile-stats";
+      const stat = (label: string, value: string) => {
+        const item = document.createElement("div");
+        item.innerHTML = `<span>${label}</span><strong>${value}</strong>`;
+        return item;
+      };
+      statGrid.append(
+        stat("Points / game", response.player.points_per_game.toFixed(1)),
+        stat("Minutes", response.player.minutes.toLocaleString()),
+        stat("Bonus", String(response.player.bonus ?? 0)),
+        stat("Selected by", `${response.player.ownership_pct.toFixed(1)}%`),
+        stat("Availability", response.player.chance_of_playing_next_round === null ? "Unknown" : `${response.player.chance_of_playing_next_round}%`),
+        stat("Goals + assists", `${(response.player.goals ?? 0) + (response.player.assists ?? 0)}`)
+      );
+      const analysisBlock = document.createElement("div");
+      analysisBlock.className = "player-profile-analysis";
+      const analysisTitle = document.createElement("p");
+      analysisTitle.className = "eyebrow";
+      analysisTitle.textContent = "SCOUTING NOTE";
+      const analysisText = document.createElement("p");
+      analysisText.textContent = response.player.minutes >= 900
+        ? `${response.player.name} has a reliable minutes base with ${response.player.total_points} points this season. Use the form, fixture and availability data together before making a transfer.`
+        : `${response.player.name} has a smaller minutes sample. Treat the form signal carefully and check team news before making a transfer.`;
       const caveat = document.createElement("p");
-      caveat.className = "muted";
+      caveat.className = "muted small";
       caveat.textContent = "Recent match data is descriptive; it is not a forecast.";
-      panel.append(title, summary, stats, caveat);
+      analysisBlock.append(analysisTitle, analysisText, caveat);
+      profile.append(kicker, title, badges, headline, statGrid, analysisBlock);
+      panel.append(profile);
     } catch (error) {
       panel.textContent = error instanceof Error ? error.message : "Unable to load player analysis.";
     }
