@@ -1855,19 +1855,26 @@ function startApp(root: HTMLDivElement) {
     const rankTrend = document.getElementById("stat-rank-trend");
     if (rankTrend) {
       rankTrend.className = "stat-footnote rank-trend";
+      rankTrend.hidden = false;
       if (lastGameweek?.overall_rank && previousGameweek?.overall_rank) {
         const change = previousGameweek.overall_rank - lastGameweek.overall_rank;
         if (change > 0) {
-          rankTrend.textContent = `↑ Improved vs GW ${previousGameweek.gameweek}`;
+          rankTrend.textContent = "↑";
+          rankTrend.setAttribute("aria-label", "Rank improved from the previous gameweek");
+          rankTrend.title = "Rank improved from the previous gameweek";
           rankTrend.classList.add("rank-trend-positive");
         } else if (change < 0) {
-          rankTrend.textContent = `↓ Declined vs GW ${previousGameweek.gameweek}`;
+          rankTrend.textContent = "↓";
+          rankTrend.setAttribute("aria-label", "Rank declined from the previous gameweek");
+          rankTrend.title = "Rank declined from the previous gameweek";
           rankTrend.classList.add("rank-trend-negative");
         } else {
-          rankTrend.textContent = `→ Unchanged vs GW ${previousGameweek.gameweek}`;
+          rankTrend.textContent = "";
+          rankTrend.hidden = true;
         }
       } else {
-        rankTrend.textContent = "Previous gameweek comparison unavailable";
+        rankTrend.textContent = "";
+        rankTrend.hidden = true;
       }
     }
     setText("stat-value", latest?.team_value_m === null || latest?.team_value_m === undefined ? "—" : `£${latest.team_value_m.toFixed(1)}m`);
