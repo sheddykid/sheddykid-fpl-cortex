@@ -1653,7 +1653,7 @@ function startApp(root: HTMLDivElement) {
       nameCell.append(button);
       row.append(nameCell);
       appendCell(row, player.team);
-      appendCell(row, player.position);
+      appendCell(row, positionCode(player.position));
       appendCell(row, `£${player.price_m.toFixed(1)}m`);
       appendCell(row, String(player.total_points));
       appendCell(row, player.form.toFixed(1));
@@ -1840,7 +1840,7 @@ function startApp(root: HTMLDivElement) {
       const fixture = entry.target_gameweek_fixtures[0];
       if (showOrder) appendCell(row, String(index + 1));
       appendCell(row, entry.player.name);
-      appendCell(row, entry.player.position);
+      appendCell(row, positionCode(entry.player.position));
       appendCell(row, entry.player.team);
       if (!showOrder) {
         appendCell(row, fixture ? `${fixture.opponent} · ${fixture.home ? "H" : "A"}` : "Blank");
@@ -2134,7 +2134,7 @@ function startApp(root: HTMLDivElement) {
     incoming.replaceChildren(new Option("Choose a same-position player", ""));
     const position = positionLabel(squadPlayer.element_type);
     const currentIds = new Set((transferLabSquad ?? []).map(slot => slot.player?.fpl_player_id));
-    for (const player of transferLabCandidates.filter(candidate => candidate.position === (position === "GK" ? "Goalkeeper" : position === "DEF" ? "Defender" : position === "MID" ? "Midfielder" : "Forward") && !currentIds.has(candidate.id))) {
+    for (const player of transferLabCandidates.filter(candidate => candidate.position === (position === "G" ? "Goalkeeper" : position === "D" ? "Defender" : position === "M" ? "Midfielder" : "Forward") && !currentIds.has(candidate.id))) {
       incoming.append(new Option(`${player.name} · ${player.team} · £${player.price_m.toFixed(1)}m`, String(player.id)));
     }
   };
@@ -2599,12 +2599,21 @@ function startApp(root: HTMLDivElement) {
 
   const positionLabel = (position: number | undefined) => {
     switch (position) {
-      case 1: return "GK";
-      case 2: return "DEF";
-      case 3: return "MID";
-      case 4: return "FWD";
+      case 1: return "G";
+      case 2: return "D";
+      case 3: return "M";
+      case 4: return "F";
       default: return "—";
     }
+  };
+
+  const positionCode = (position: string | undefined) => {
+    const normalized = (position ?? "").toLowerCase();
+    if (normalized.startsWith("goalkeeper") || normalized === "g" || normalized === "gk") return "G";
+    if (normalized.startsWith("defender") || normalized === "d" || normalized === "def") return "D";
+    if (normalized.startsWith("midfielder") || normalized === "m" || normalized === "mid") return "M";
+    if (normalized.startsWith("forward") || normalized === "f" || normalized === "fwd") return "F";
+    return position ?? "—";
   };
 
   const formatDate = (value: string) => {
