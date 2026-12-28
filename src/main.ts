@@ -1339,16 +1339,16 @@ function startApp(root: HTMLDivElement) {
                     <div class="card-heading"><div><p class="eyebrow">RECENT RETURNS</p><h3>Gameweek points</h3></div><span id="performance-sample-note" class="muted small"></span></div>
                     <div id="performance-chart" class="performance-chart" aria-label="Points by gameweek"></div>
                   </section>
+                  <section class="content-card page-card">
+                    <div class="card-heading"><div><p class="eyebrow">RECENT RETURNS</p><h3>Gameweek points</h3></div><span id="performance-sample-note" class="muted small"></span></div>
+                    <div id="performance-chart" class="performance-chart" aria-label="Points by gameweek"></div>
+                  </section>
                   <div class="stat-grid">
                     <article class="stat-card"><span class="stat-label">Gameweeks reviewed</span><strong id="performance-weeks">—</strong><span class="stat-footnote">Latest available records</span></article>
                     <article class="stat-card"><span class="stat-label">Average points</span><strong id="performance-average">—</strong><span class="stat-footnote">Per recorded gameweek</span></article>
                     <article class="stat-card"><span class="stat-label">Bench points</span><strong id="performance-bench">—</strong><span class="stat-footnote">Points left on bench</span></article>
                     <article class="stat-card"><span class="stat-label">Transfer hit cost</span><strong id="performance-hits">—</strong><span class="stat-footnote">Points deducted</span></article>
                   </div>
-                  <section class="content-card page-card">
-                    <div class="card-heading"><div><p class="eyebrow">RECENT RETURNS</p><h3>Gameweek points</h3></div><span id="performance-sample-note" class="muted small"></span></div>
-                    <div id="performance-chart" class="performance-chart" aria-label="Points by gameweek"></div>
-                  </section>
                   <section class="content-card page-card">
                     <div class="card-heading"><div><p class="eyebrow">GAMEWEEK BREAKDOWN</p><h3>Results and rank movement</h3></div></div>
                     <div class="table-wrap"><table><thead><tr><th>GW</th><th>Points</th><th>Bench</th><th>Transfers</th><th>Hit</th><th>Overall rank</th><th>Rank change*</th></tr></thead><tbody id="performance-body"></tbody></table></div>
