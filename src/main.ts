@@ -2211,8 +2211,15 @@ function startApp(root: HTMLDivElement) {
     try {
       const response = z.object({
         player: playerCardSchema,
-        recent_history: z.array(z.object({ total_points: z.number(), round: z.number().int() }).passthrough())
-      }).passthrough().parse(await callMcpTool("get_player_analysis", { player_id: playerId }));
+        rating: z.number().nullable(),
+        rating_out_of: z.number(),
+        already_in_squad: z.boolean(),
+        comparison: z.object({ position:z.string(), peer_pool_size:z.number(), squad_position_count:z.number(), weakest_current_player:playerCardSchema.nullable(), weakest_current_player_score:z.number().nullable(), score_difference:z.number().nullable(), verdict:z.string() }),
+        metric_breakdown:z.array(z.object({metric:z.string(),percentile:z.number(),weight:z.number()})),
+        similar_players:z.array(z.object({player:playerCardSchema,similarity:z.number()})),
+        injury_return_signal:z.object({returned_from_injury:z.boolean(),recent_minutes:z.number(),previous_five_minutes:z.number(),availability_probability:z.number()}),
+        methodology:z.string()
+      }).passthrough().parse(await callMcpTool("get_player_fit", { team_id:selectedManagerId, player_id:playerId }));
       panel.replaceChildren();
       const profile = document.createElement("div");
       profile.className = "player-profile";
@@ -2233,37 +2240,27 @@ function startApp(root: HTMLDivElement) {
       const headline = document.createElement("div");
       headline.className = "player-profile-headline";
       headline.innerHTML = `<strong>${response.player.total_points}</strong><span>season points</span><strong>${response.player.form.toFixed(1)}</strong><span>current form</span>`;
-      const statGrid = document.createElement("div");
-      statGrid.className = "player-profile-stats";
-      const stat = (label: string, value: string) => {
-        const item = document.createElement("div");
-        item.innerHTML = `<span>${label}</span><strong>${value}</strong>`;
-        return item;
-      };
-      statGrid.append(
-        stat("Season rating", `${Math.max(0, Math.min(100, Math.round(response.player.total_points / Math.max(1, response.player.minutes / 90) * 5)))}/100`),
-        stat("Clean sheets", String((response.player as any).clean_sheets ?? 0)),
-        stat("Defensive contribution matches", String((response.player as any).defcon_matches ?? "Not available")),
-        stat("Points / game", response.player.points_per_game.toFixed(1)),
-        stat("Minutes", response.player.minutes.toLocaleString()),
-        stat("Bonus", String(response.player.bonus ?? 0)),
-        stat("Selected by", `${response.player.ownership_pct.toFixed(1)}%`),
-        stat("Availability", response.player.chance_of_playing_next_round === null ? "Unknown" : `${response.player.chance_of_playing_next_round}%`),
-        stat("Goals + assists", `${Number(response.player.goals ?? 0) + Number(response.player.assists ?? 0)}`)
-      );
-      const analysisBlock = document.createElement("div");
-      analysisBlock.className = "player-profile-analysis";
-      const analysisTitle = document.createElement("p");
-      analysisTitle.className = "eyebrow";
-      analysisTitle.textContent = "SCOUTING NOTE";
-      const analysisText = document.createElement("p");
-      const seasonRating = Math.max(0, Math.min(100, Math.round(response.player.total_points / Math.max(1, response.player.minutes / 90) * 5)));
-      analysisText.textContent = `Season rating: ${seasonRating}/100. A descriptive score based on this season's points per 90 minutes, not a prediction.`;
-      const caveat = document.createElement("p");
-      caveat.className = "muted small";
-      caveat.textContent = "Season rating is descriptive, not predictive. Defensive-contribution match counts are shown when the data source provides them.";
-      analysisBlock.append(analysisTitle, analysisText, caveat);
-      profile.append(kicker, title, badges, headline, statGrid, analysisBlock);
+      const rating = response.rating;
+      const ratingTone = rating === null ? "neutral" : rating >= 8 ? "excellent" : rating >= 6.5 ? "good" : rating >= 5 ? "average" : "poor";
+      const ratingPanel = document.createElement("div"); ratingPanel.className = "player-fit-rating fit-" + ratingTone;
+      const ratingValue = document.createElement("strong"); ratingValue.textContent = rating === null ? "—" : rating.toFixed(1) + "/10";
+      const ratingLabel = document.createElement("span"); ratingLabel.textContent = response.already_in_squad ? "Already in your squad · no replacement score" : "Same-position rating · " + response.comparison.position;
+      ratingPanel.append(ratingValue,ratingLabel);
+      const statGrid = document.createElement("div"); statGrid.className = "player-profile-stats";
+      const stat = (label:string,value:string) => { const item=document.createElement("div"); const name=document.createElement("span"); name.textContent=label; const amount=document.createElement("strong"); amount.textContent=value; item.append(name,amount); return item; };
+      statGrid.append(stat("Clean sheets",String((response.player as any).clean_sheets ?? "—")),stat("Points / game",response.player.points_per_game.toFixed(1)),stat("Minutes",response.player.minutes.toLocaleString()),stat("Bonus",String(response.player.bonus ?? 0)),stat("Selected by",response.player.ownership_pct.toFixed(1)+"%"),stat("Availability",response.player.chance_of_playing_next_round===null?"Unknown":response.player.chance_of_playing_next_round+"%"));
+      const analysisBlock=document.createElement("div"); analysisBlock.className="player-profile-analysis";
+      const analysisTitle=document.createElement("p"); analysisTitle.className="eyebrow"; analysisTitle.textContent="TEAM-SPECIFIC REPLACEMENT CHECK";
+      const analysisText=document.createElement("p");
+      analysisText.textContent=response.already_in_squad ? "This player is already in your linked squad. Cortex does not assign an incoming-player replacement score." : response.comparison.weakest_current_player ? response.comparison.verdict.replaceAll("_"," ") + " versus your lowest-rated " + response.comparison.position.toLowerCase() + ": " + response.comparison.weakest_current_player.name + " (" + (response.comparison.weakest_current_player_score?.toFixed(1) ?? "—") + "/10)." : "No same-position player is available in your squad for a replacement comparison.";
+      const injuryNote=document.createElement("p"); injuryNote.className="muted small"; injuryNote.textContent=response.injury_return_signal.returned_from_injury ? "Return-from-injury signal: available status and increasing recent minutes after a low-minute period." : "Current availability and recent minutes are included in the rating; recovery is only flagged when recent minutes support it.";
+      const methodology=document.createElement("p"); methodology.className="muted small"; methodology.textContent=response.methodology;
+      analysisBlock.append(analysisTitle,analysisText,injuryNote,methodology);
+      const similarBlock=document.createElement("div"); similarBlock.className="player-profile-analysis";
+      const similarTitle=document.createElement("p"); similarTitle.className="eyebrow"; similarTitle.textContent="SIMILAR PLAYERS"; similarBlock.append(similarTitle);
+      for(const item of response.similar_players){ const button=document.createElement("button"); button.type="button"; button.className="similar-player-option"; button.textContent=item.player.name+" · "+item.similarity+"% similar · £"+item.player.price_m.toFixed(1)+"m"; button.addEventListener("click",()=>void loadPlayerDetails(item.player.id)); similarBlock.append(button); }
+      if(!response.similar_players.length) similarBlock.append(document.createTextNode("No comparable players found."));
+      profile.append(kicker, title, badges, headline, ratingPanel, statGrid, analysisBlock, similarBlock);
       panel.append(profile);
     } catch (error) {
       panel.textContent = error instanceof Error ? error.message : "Unable to load player analysis.";
