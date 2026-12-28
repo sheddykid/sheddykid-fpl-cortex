@@ -8,6 +8,61 @@ export const config = { maxDuration: 300 };
 
 type Bootstrap = { events: any[]; teams: any[]; elements: any[] };
 
+async function recordInjuryChanges(bootstrap: Bootstrap, seasonId: string) {
+  const db = getDb();
+  const key = "injury_monitor:" + seasonId;
+  const previousState = await checked<any>(db.from("system_state").select("value").eq("key", key).maybeSingle());
+  const previousPlayers = previousState?.value?.players ?? {};
+  const now = new Date().toISOString();
+  const currentPlayers: Record<string, any> = {};
+  const changes = Array.isArray(previousState?.value?.recent_changes) ? previousState.value.recent_changes : [];
+
+  for (const player of bootstrap.elements ?? []) {
+    const id = String(player.id);
+    const team = (bootstrap.teams ?? []).find(candidate => Number(candidate.id) === Number(player.team));
+    const current = {
+      name: String(player.web_name ?? "Unknown"),
+      team: String(team?.name ?? "Unknown"),
+      status: String(player.status ?? "a"),
+      chance: player.chance_of_playing_next_round ?? null,
+      news: String(player.news ?? ""),
+      news_added: player.news_added ?? null
+    };
+    currentPlayers[id] = current;
+    const previous = previousPlayers[id];
+    if (!previous) continue;
+
+    const statusChanged = previous.status !== current.status;
+    const chanceChanged = previous.chance !== current.chance;
+    const newsChanged = previous.news !== current.news;
+    if (!statusChanged && !chanceChanged && !newsChanged) continue;
+
+    const unavailable = current.status === "i" || current.status === "u" || current.chance === 0;
+    const improved = (previous.status !== "a" && current.status === "a")
+      || (typeof previous.chance === "number"
+        && (current.chance === null || (typeof current.chance === "number" && current.chance > previous.chance)));
+    const details: string[] = [];
+    if (statusChanged) details.push("status " + previous.status + " → " + current.status);
+    if (chanceChanged) details.push("chance " + (previous.chance ?? "unknown") + "% → " + (current.chance ?? "unknown") + "%");
+    if (newsChanged) details.push("FPL news updated");
+    changes.unshift({
+      player_id: Number(player.id), name: current.name, team: current.team,
+      previous_status: previous.status, status: current.status,
+      previous_chance: previous.chance, chance: current.chance,
+      change_type: unavailable ? "availability_declined" : improved ? "availability_improved" : "news_or_status_update",
+      severity: unavailable ? "urgent" : improved ? "improved" : "update",
+      summary: details.join("; "), news: current.news, changed_at: now
+    });
+  }
+
+  await checked(db.from("system_state").upsert({
+    key,
+    value: { players: currentPlayers, recent_changes: changes.slice(0, 100), checked_at: now },
+    updated_at: now
+  }, { onConflict: "key" }));
+  return { players_monitored: Object.keys(currentPlayers).length, changes_recorded: changes.length };
+}
+
 async function refreshGlobalData() {
   const db = getDb();
   const bootstrap = await fplGet<Bootstrap>("bootstrap-static/");
@@ -94,6 +149,8 @@ async function refreshGlobalData() {
     await checked(db.from("player_seasons").upsert(playerRows, { onConflict: "season_id,fpl_player_id" }));
   }
 
+  const injuryMonitoring = await recordInjuryChanges(bootstrap, String(season.id));
+
   const fixtureRows = fixtures.flatMap(fixture => {
     const home = teamByFplId.get(Number(fixture.team_h));
     const away = teamByFplId.get(Number(fixture.team_a));
@@ -121,7 +178,8 @@ async function refreshGlobalData() {
     season_id: season.id,
     teams_updated: teamRows.length,
     players_updated: playerRows.length,
-    fixtures_updated: fixtureRows.length
+    fixtures_updated: fixtureRows.length,
+    injury_monitoring: injuryMonitoring
   };
 }
 
