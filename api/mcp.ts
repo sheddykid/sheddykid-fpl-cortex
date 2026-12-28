@@ -539,7 +539,11 @@ async function execute(name:string,a:any,userId?:string) {
       const score = (p:any) => { const weight=metrics.reduce((sum,m)=>sum+m[1],0); return metrics.reduce((sum,m)=>sum+pct(p,m[0],m[2])*m[1],0)/weight/10; };
       const owned = squad.players.some(p=>p.id===target.id);
       const samePositionSquad=squad.players.filter(p=>p.element_type===target.element_type);
-      const incumbent=samePositionSquad.slice().sort((x,y)=>score(x)-score(y))[0] ?? null;
+      const weakest=samePositionSquad.slice().sort((x,y)=>score(x)-score(y))[0] ?? null;
+      const requestedCompareId=Number(a.compare_to_player_id);
+      const incumbent=Number.isSafeInteger(requestedCompareId)&&samePositionSquad.some(p=>p.id===requestedCompareId)
+        ? samePositionSquad.find(p=>p.id===requestedCompareId) ?? weakest
+        : weakest;
       const history=(summary.history ?? []); const recent=history.slice(-5); const previous=history.slice(-10,-5);
       const defconFields=["defensive_contribution","defensive_contributions","defcon","defensive_contribution_points"];
       const hasDefconFeed=history.some((row:any)=>defconFields.some(key=>row[key]!==undefined&&row[key]!==null));
@@ -553,7 +557,7 @@ async function execute(name:string,a:any,userId?:string) {
       const scoreDifference = currentScore === null ? null : targetScore - currentScore;
       const verdict = owned ? "already_owned" : !incumbent ? "no_position_benchmark" : scoreDifference !== null && scoreDifference >= 0.5 ? "stronger_option" : scoreDifference !== null && scoreDifference >= 0.15 ? "marginal_upgrade" : scoreDifference !== null && scoreDifference > -0.15 ? "similar_level" : "not_an_upgrade";
       return { player:playerCard(target,b), rating:owned?null:Math.round(targetScore*10)/10, rating_out_of:10, already_in_squad:owned,
-        comparison:{position:pos(target.element_type),peer_pool_size:peers.length,squad_position_count:samePositionSquad.length,weakest_current_player:incumbent?playerCard(incumbent,b):null,weakest_current_player_score:currentScore===null?null:Math.round(currentScore*10)/10,score_difference:scoreDifference===null?null:Math.round(scoreDifference*100)/100,verdict},
+        comparison:{position:pos(target.element_type),peer_pool_size:peers.length,squad_position_count:samePositionSquad.length,weakest_current_player:incumbent?playerCard(incumbent,b):null,weakest_current_player_score:currentScore===null?null:Math.round(currentScore*10)/10,selected_player_id:incumbent?.id??null,score_difference:scoreDifference===null?null:Math.round(scoreDifference*100)/100,verdict},
         metric_breakdown:metrics.map(m=>({metric:m[0],percentile:Math.round(pct(target,m[0],m[2])),weight:m[1]})),similar_players:similar,
         injury_return_signal:{returned_from_injury:returned,recent_minutes:recentMinutes,previous_five_minutes:previousMinutes,availability_probability:availabilityProbability(target)},defcon_matches:defconMatches,
         gameweek:squad.event,squad_gameweek:squad.squadGameweek,methodology:"Weighted same-position percentile composite using 25 official FPL season, underlying, defensive, discipline and availability indicators. This is a relative scouting score, not a points forecast." };
