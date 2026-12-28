@@ -4,8 +4,6 @@ import { checked, getDb } from "../src/fpl/db.js";
 import { fplGet } from "../src/fpl/api.js";
 
 export const config = { maxDuration: 60 };
-const API = "https://fantasy.premierleague.com/api";
-const headers = { "User-Agent": "FPLCortex/1.0", "Accept": "application/json" };
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   try {
