@@ -41,7 +41,7 @@ async function cachedBootstrap(): Promise<any | null> {
         form: String(player.form ?? 0),
         status: player.status ?? "a",
         chance_of_playing_next_round: player.chance_of_playing_next_round ?? null,
-        news: "",
+        news: player.news ?? "",
         ict_index: String(player.ict_index ?? 0),
         expected_goals: String(player.expected_goals ?? 0),
         expected_assists: String(player.expected_assists ?? 0),
