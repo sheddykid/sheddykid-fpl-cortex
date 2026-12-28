@@ -619,6 +619,16 @@ a {
   color: var(--accent);
 }
 
+.sort-indicator {
+  display: inline-block;
+  margin-left: 3px;
+  color: var(--accent);
+  font-size: 0.9em;
+  font-weight: 900;
+  line-height: 1;
+  vertical-align: 0.04em;
+}
+
 .table-note {
   margin: 12px 0 0;
   color: var(--muted);
