@@ -3086,7 +3086,8 @@ function startApp(root: HTMLDivElement) {
       ? undefined
       : team.recent_gameweeks.find(result => result.gameweek === currentGameweek - 1);
     const displayName = team.manager.display_name || `FPL team ${team.manager.fpl_manager_id}`;
-    setText("season-label", currentGameweek ? `GAMEWEEK ${currentGameweek}` : "GAMEWEEK —");\n    void updateGameweekTicker(currentGameweek);
+    setText("season-label", currentGameweek ? `GAMEWEEK ${currentGameweek}` : "GAMEWEEK —");
+    void updateGameweekTicker(currentGameweek);
     setText("team-title", displayName);
     setText("sidebar-team-title", displayName);
     const topbarTeamName = document.getElementById("topbar-team-name");
