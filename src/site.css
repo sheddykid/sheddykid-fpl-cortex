@@ -1879,3 +1879,92 @@ td:first-child {
   cursor: pointer;
   text-decoration: underline;
 }
+
+
+/* Compact trend disclosure, placed directly after the Overview gameweek stats. */
+.fpl-trend-widget {
+  display: grid;
+  justify-items: start;
+  gap: 10px;
+  margin: 0 0 20px;
+}
+.fpl-trend-trigger {
+  min-height: 36px;
+  padding: 4px 7px 4px 12px;
+  gap: 18px;
+  font-size: 10px;
+}
+.fpl-trend-panel {
+  width: min(100%, 780px);
+  padding: 16px 18px;
+}
+.fpl-trend-chart-wrap {
+  margin: 0;
+}
+.fpl-trend-loading,
+.fpl-trend-error {
+  padding: 10px 0;
+}
+
+/* The selected planner gameweek deadline stays visible above the planner cards. */
+.planner-deadline {
+  display: flex;
+  min-height: 82px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  margin: 0 0 14px;
+  padding: 16px 20px;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: linear-gradient(110deg, var(--surface), var(--surface-soft));
+}
+.planner-deadline-copy {
+  display: grid;
+  gap: 5px;
+}
+.planner-deadline-eyebrow {
+  color: var(--accent);
+  font-size: 9px;
+  font-weight: 850;
+  letter-spacing: .14em;
+}
+.planner-deadline-copy strong {
+  color: var(--strong);
+  font-size: 17px;
+  letter-spacing: -.025em;
+}
+.planner-deadline-copy > span:last-child {
+  color: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.planner-deadline-icon {
+  display: grid;
+  width: 42px;
+  height: 42px;
+  flex: 0 0 auto;
+  place-items: center;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--accent);
+  font-size: 23px;
+}
+@media (max-width: 620px) {
+  .planner-deadline {
+    min-height: 74px;
+    padding: 13px 14px;
+  }
+  .planner-deadline-copy strong {
+    font-size: 15px;
+  }
+  .planner-deadline-copy > span:last-child {
+    max-width: 250px;
+    line-height: 1.5;
+  }
+  .planner-deadline-icon {
+    width: 36px;
+    height: 36px;
+  }
+}
