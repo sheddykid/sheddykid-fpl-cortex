@@ -1586,7 +1586,7 @@ function startApp(root: HTMLDivElement) {
     document.addEventListener("keydown", event => {
       if (event.key === "Escape") { closeNavigation(); closePlayerModal(); }
     });
-    if (autoSyncTimer === null) {
+    if (gameweekTickerInterval === null) { gameweekTickerInterval = window.setInterval(() => { void updateGameweekTicker(currentTeam?.current_gameweek ?? null); }, 1000); }\n    if (autoSyncTimer === null) {
       autoSyncTimer = window.setInterval(async () => {
         if (!session || selectedManagerId === null || document.hidden || autoSyncInFlight) return;
         autoSyncInFlight = true;
@@ -3024,6 +3024,45 @@ function startApp(root: HTMLDivElement) {
 
   const orderLabel = (order: number | null) => order === null ? "—" : `${order}${order === 1 ? "st" : order === 2 ? "nd" : order === 3 ? "rd" : "th"}`;
 
+  let gameweekTickerInterval: number | null = null;
+  let gameweekTickerLastFetch = 0;
+  let gameweekTickerEvents: z.infer<typeof gameweekEventsSchema>["events"] = [];
+  const updateGameweekTicker = async (fallbackGameweek:number|null) => {
+    const pill=document.getElementById("topbar-gameweek");
+    if(!pill)return;
+    const now=Date.now();
+    try {
+      if(!gameweekTickerEvents.length || now-gameweekTickerLastFetch>60_000){
+        const response=await fetch("/api/gameweek-info",{cache:"no-store"});
+        const parsed=gameweekEventsSchema.parse(await readJson(response));
+        gameweekTickerEvents=parsed.events; gameweekTickerLastFetch=now;
+      }
+      const active=gameweekTickerEvents.find(event=>event.is_current);
+      const next=gameweekTickerEvents.find(event=>event.is_next);
+      const deadline=next?.deadline_time ? new Date(next.deadline_time).getTime() : NaN;
+      const nextGw=next?.id ?? null;
+      const countdown=Number.isFinite(deadline)&&nextGw!==null&&deadline>now&&deadline-now<=3_600_000;
+      const displayGw=countdown?nextGw:(deadline<=now&&nextGw!==null?nextGw:(active?.id??fallbackGameweek));
+      pill.replaceChildren();
+      const label=document.createElement("span"); label.textContent=displayGw===null||displayGw===undefined?"GW —":"GW "+displayGw; pill.append(label);
+      if(countdown){
+        const timer=document.createElement("span");timer.className="topbar-gw-countdown";
+        for(const [id,suffix] of [["topbar-gw-hours","h"],["topbar-gw-minutes","m"],["topbar-gw-seconds","s"]] as const){
+          const unit=document.createElement("span");unit.className="topbar-gw-unit";
+          const value=document.createElement("strong");value.id=id;value.textContent="00";
+          unit.append(value,document.createTextNode(suffix));timer.append(unit);
+        }
+        pill.append(timer);
+        const seconds=Math.max(0,Math.ceil((deadline-now)/1000));
+        setOdometer("topbar-gw-hours",Math.floor(seconds/3600));
+        setOdometer("topbar-gw-minutes",Math.floor((seconds%3600)/60));
+        setOdometer("topbar-gw-seconds",seconds%60);
+      }
+    } catch {
+      pill.textContent=fallbackGameweek===null?"GW —":"GW "+fallbackGameweek;
+    }
+  };
+
   const renderTeam = (team: TeamData) => {
     currentTeam = team;
     const latest = team.latest_snapshot;
@@ -3033,7 +3072,7 @@ function startApp(root: HTMLDivElement) {
       ? undefined
       : team.recent_gameweeks.find(result => result.gameweek === currentGameweek - 1);
     const displayName = team.manager.display_name || `FPL team ${team.manager.fpl_manager_id}`;
-    setText("season-label", currentGameweek ? `GAMEWEEK ${currentGameweek}` : "GAMEWEEK —");
+    setText("season-label", currentGameweek ? `GAMEWEEK ${currentGameweek}` : "GAMEWEEK —");\n    void updateGameweekTicker(currentGameweek);
     setText("team-title", displayName);
     setText("sidebar-team-title", displayName);
     const topbarTeamName = document.getElementById("topbar-team-name");
