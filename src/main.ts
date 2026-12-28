@@ -2618,6 +2618,10 @@ function startApp(root: HTMLDivElement) {
         window.clearInterval(autoSyncTimer);
         autoSyncTimer = null;
       }
+      if (fplTrendRefreshTimer !== null) {
+        window.clearInterval(fplTrendRefreshTimer);
+        fplTrendRefreshTimer = null;
+      }
       const { error } = await supabase.auth.signOut();
       if (error) setNotice("team-notice", error.message, "error");
     } catch (error) {
