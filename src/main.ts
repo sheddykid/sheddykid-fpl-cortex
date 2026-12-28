@@ -1325,7 +1325,9 @@ function startApp(root: HTMLDivElement) {
                   </section>
                 </section>
 
-                <section class="content-card fpl-trend-widget">
+                
+<section id="page-view-performance" class="page-view" hidden>
+<section class="content-card fpl-trend-widget">
                     <div class="card-heading"><div><p class="eyebrow">SEASON PERFORMANCE</p><h3>FPL trend</h3></div></div>
                     <div id="fpl-trend-panel" class="fpl-trend-panel" aria-live="polite">
                       <div id="fpl-trend-loading" class="fpl-trend-loading">Loading your FPL history…</div>
@@ -1335,7 +1337,6 @@ function startApp(root: HTMLDivElement) {
                       </div>
                     </div>
                   </section>
-<section id="page-view-performance" class="page-view" hidden>
                   
 
                   <section class="content-card">
@@ -1370,6 +1371,11 @@ function startApp(root: HTMLDivElement) {
                     <p id="performance-rank-change" class="table-note"></p>
                     <p class="table-note">*Positive rank change means your numerical overall rank improved. Bench points are shown for context and are not automatically points you would have earned by changing the XI.</p>
                   </section>
+<section class="content-card page-card">
+                    <div class="card-heading"><div><p class="eyebrow">OFFICIAL FPL ACTIVITY</p><h3>Actual transfers made</h3></div></div>
+                    <p class="muted">Transfers are read from the official FPL transfer history synced into Cortex. This lets you compare recommendations with what you actually did.</p>
+                    <div class="table-wrap"><table><thead><tr><th>GW</th><th>Date</th><th>Player out</th><th>Player in</th><th>Sell value</th><th>Purchase price</th></tr></thead><tbody id="actual-transfers-body"></tbody></table></div>
+                  </section>
 </section>
 
                 <section id="page-view-watchlist" class="page-view" hidden>
@@ -1392,11 +1398,7 @@ function startApp(root: HTMLDivElement) {
                 </section>
 
                 
-                  <section class="content-card page-card">
-                    <div class="card-heading"><div><p class="eyebrow">OFFICIAL FPL ACTIVITY</p><h3>Actual transfers made</h3></div></div>
-                    <p class="muted">Transfers are read from the official FPL transfer history synced into Cortex. This lets you compare recommendations with what you actually did.</p>
-                    <div class="table-wrap"><table><thead><tr><th>GW</th><th>Date</th><th>Player out</th><th>Player in</th><th>Sell value</th><th>Purchase price</th></tr></thead><tbody id="actual-transfers-body"></tbody></table></div>
-                  </section>
+                  
                 </section>
               </div>
               <p id="last-sync" class="last-sync"></p>
