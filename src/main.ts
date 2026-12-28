@@ -3073,16 +3073,22 @@ function startApp(root: HTMLDivElement) {
       const nextGw=next?.id ?? null;
       const countdown=Number.isFinite(deadline)&&nextGw!==null&&deadline>now&&deadline-now<=3_600_000;
       const displayGw=countdown?nextGw:(deadline<=now&&nextGw!==null?nextGw:(active?.id??fallbackGameweek));
-      pill.replaceChildren();
-      const label=document.createElement("span"); label.textContent=displayGw===null||displayGw===undefined?"GW —":"GW "+displayGw; pill.append(label);
-      if(countdown){
-        const timer=document.createElement("span");timer.className="topbar-gw-countdown";
-        for(const [id,suffix] of [["topbar-gw-hours","h"],["topbar-gw-minutes","m"],["topbar-gw-seconds","s"]] as const){
-          const unit=document.createElement("span");unit.className="topbar-gw-unit";
-          const value=document.createElement("strong");value.id=id;value.textContent="00";
-          unit.append(value,document.createTextNode(suffix));timer.append(unit);
+      const mode=String(countdown);
+      if(pill.dataset.gameweek!==String(displayGw)||pill.dataset.countdown!==mode){
+        pill.replaceChildren();
+        const label=document.createElement("span");label.textContent=displayGw===null||displayGw===undefined?"GW —":"GW "+displayGw;pill.append(label);
+        if(countdown){
+          const timer=document.createElement("span");timer.className="topbar-gw-countdown";
+          for(const [id,suffix] of [["topbar-gw-hours","h"],["topbar-gw-minutes","m"],["topbar-gw-seconds","s"]] as const){
+            const unit=document.createElement("span");unit.className="topbar-gw-unit";
+            const value=document.createElement("strong");value.id=id;value.textContent="00";
+            unit.append(value,document.createTextNode(suffix));timer.append(unit);
+          }
+          pill.append(timer);
         }
-        pill.append(timer);
+        pill.dataset.gameweek=String(displayGw);pill.dataset.countdown=mode;
+      }
+      if(countdown){
         const seconds=Math.max(0,Math.ceil((deadline-now)/1000));
         setOdometer("topbar-gw-hours",Math.floor(seconds/3600));
         setOdometer("topbar-gw-minutes",Math.floor((seconds%3600)/60));
