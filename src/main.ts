@@ -1588,7 +1588,8 @@ function startApp(root: HTMLDivElement) {
     document.addEventListener("keydown", event => {
       if (event.key === "Escape") { closeNavigation(); closePlayerModal(); }
     });
-    if (gameweekTickerInterval === null) { gameweekTickerInterval = window.setInterval(() => { void updateGameweekTicker(currentTeam?.current_gameweek ?? null); }, 1000); }\n    if (autoSyncTimer === null) {
+    if (gameweekTickerInterval === null) { gameweekTickerInterval = window.setInterval(() => { void updateGameweekTicker(currentTeam?.current_gameweek ?? null); }, 1000); }
+    if (autoSyncTimer === null) {
       autoSyncTimer = window.setInterval(async () => {
         if (!session || selectedManagerId === null || document.hidden || autoSyncInFlight) return;
         autoSyncInFlight = true;
