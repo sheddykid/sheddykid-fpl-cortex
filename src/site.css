@@ -1886,10 +1886,14 @@ td:first-child {
 .fpl-trend-arrow-level { color: var(--muted); }
 .fpl-trend-chart-wrap {
   margin: 17px -4px 0;
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
 }
 .fpl-trend-chart-svg {
   display: block;
   width: 100%;
+  min-width: 650px;
   height: auto;
   overflow: visible;
 }
