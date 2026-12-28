@@ -96,8 +96,8 @@ a {
 
 .topbar-team-name {
   position: absolute;
-  right: clamp(20px, 5vw, 72px);
-  max-width: min(28%, 320px);
+  right: clamp(20px, 3vw, 48px);
+  max-width: min(38%, 420px);
   overflow: hidden;
   color: var(--muted);
   font-size: 10px;
