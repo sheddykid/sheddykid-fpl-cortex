@@ -2203,3 +2203,13 @@ td:first-child {
 #stat-rank-trend{display:inline-flex;flex:0 0 20px;vertical-align:middle;}
 .player-compare-label{display:block;margin:12px 0 6px;color:var(--muted);font-size:11px;font-weight:650;}
 .player-compare-select{width:100%;max-width:280px;padding:9px 11px;border:1px solid var(--line);border-radius:8px;background:var(--surface-soft);color:var(--text);font:inherit;font-size:12px;}
+
+
+/* Player news inbox */
+.news-inbox-toolbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:14px 0}
+.news-inbox-toolbar label{color:var(--muted);font-size:11px;font-weight:650}
+.news-inbox-toolbar select{min-height:34px;padding:6px 10px;border:1px solid var(--line);border-radius:8px;background:var(--surface-soft);color:var(--text);font:inherit;font-size:11px}
+.news-priority-urgent{color:var(--danger);font-weight:800}
+.news-priority-warning{color:#d6a44b;font-weight:750}
+.news-priority-improved{color:var(--accent);font-weight:750}
+.news-priority-update{color:var(--muted)}
