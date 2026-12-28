@@ -313,6 +313,7 @@ const gameweekEventsSchema = z.object({
   }))
 });
 
+const managerReviewSchema=z.object({team_id:z.number(),reviewed_at:z.string(),completed_gameweeks:z.number(),reviews:z.array(z.object({gameweek:z.number(),available:z.boolean(),points:z.number(),actual_xi_points:z.number().optional(),bench_points:z.number().optional(),captain_name:z.string().optional(),captain_points:z.number().optional(),best_owned_player:z.string().optional(),best_owned_points:z.number().optional(),transfers_made:z.number().nullable().optional(),transfer_cost:z.number().nullable().optional(),notes:z.array(z.string())}))});
 const fplTrendSchema = z.object({
   manager: z.string(),
   managerId: z.number().int(),
@@ -1329,7 +1330,8 @@ function startApp(root: HTMLDivElement) {
 
                 
 <section id="page-view-performance" class="page-view" hidden>
-<section class="content-card fpl-trend-widget">
+<section class="content-card page-card"><div class="card-heading"><div><p class="eyebrow">AUTOMATIC MANAGER REVIEW</p><h3>What your actual FPL team did</h3></div><span id="manager-review-status" class="muted small">Waiting for completed gameweeks</span></div><p class="muted">Cortex reads your official FPL picks after every fixture in a gameweek has finished. It reviews captain choices, bench points and transfer costs automatically.</p><div id="manager-review-content" class="manager-review-content"><p class="muted">Loading completed-gameweek analysis…</p></div></section>
+                  <section class="content-card fpl-trend-widget">
                     <div class="card-heading"><div><p class="eyebrow">SEASON PERFORMANCE</p><h3>FPL trend</h3></div></div>
                     <div id="fpl-trend-panel" class="fpl-trend-panel" aria-live="polite">
                       <div id="fpl-trend-loading" class="fpl-trend-loading">Loading your FPL history…</div>
@@ -1843,6 +1845,34 @@ function startApp(root: HTMLDivElement) {
     setText("confidence-note", "Freshness describes when FPL Cortex last received each dataset. It does not guarantee that FPL has published every press-conference update or that live gameweek points are final.");
   };
 
+  const loadAutomaticManagerReview = async () => {
+    const content=document.getElementById("manager-review-content");
+    const status=document.getElementById("manager-review-status");
+    if(!content||!selectedManagerId)return;
+    content.replaceChildren();
+    const loading=document.createElement("p");loading.className="muted";loading.textContent="Checking official FPL gameweek results…";content.append(loading);
+    try{
+      const data=managerReviewSchema.parse(await fetchApi("/api/manager-review",{method:"POST",body:JSON.stringify({team_id:selectedManagerId})}));
+      content.replaceChildren();
+      if(status)status.textContent=data.completed_gameweeks+" completed gameweeks reviewed";
+      const reviews=data.reviews.slice().reverse();
+      if(!reviews.length){const empty=document.createElement("p");empty.className="muted";empty.textContent="No fully completed gameweeks are available yet. Analysis starts automatically after the final fixture finishes.";content.append(empty);return;}
+      for(const review of reviews){
+        const card=document.createElement("article");card.className="manager-review-week";
+        const heading=document.createElement("h4");heading.textContent="Gameweek "+review.gameweek+" · "+review.points+" FPL points";card.append(heading);
+        if(!review.available){const p=document.createElement("p");p.className="muted";p.textContent=review.notes.join(" ");card.append(p);content.append(card);continue;}
+        const stats=document.createElement("div");stats.className="manager-review-stats";
+        for(const [label,value] of [["Starting XI points",String(review.actual_xi_points??"—")],["Bench points",String(review.bench_points??"—")],["Captain",review.captain_name??"—"],["Captain points",String(review.captain_points??"—")],["Best owned player",review.best_owned_player??"—"],["Transfer hit",String(review.transfer_cost??0)]]){
+          const item=document.createElement("div");const name=document.createElement("span");name.textContent=label;const val=document.createElement("strong");val.textContent=value;item.append(name,val);stats.append(item);
+        }
+        card.append(stats);
+        for(const note of review.notes){const p=document.createElement("p");p.className="manager-review-note";p.textContent=note;card.append(p);}
+        content.append(card);
+      }
+      const stamp=document.createElement("p");stamp.className="muted small";stamp.textContent="Last checked "+new Date(data.reviewed_at).toLocaleString()+" · Only completed gameweeks are analysed.";content.append(stamp);
+    }catch(error){content.replaceChildren();const p=document.createElement("p");p.className="notice notice-error";p.textContent=error instanceof Error?error.message:"Unable to load automatic manager review.";content.append(p);if(status)status.textContent="Review unavailable";}
+  };
+
   const renderTransferDecisionHistory = (history: z.infer<typeof transferDecisionHistorySchema>) => {
     const body = document.getElementById("decision-history-body");
     const actualBody = document.getElementById("actual-transfers-body");
@@ -1914,7 +1944,7 @@ function startApp(root: HTMLDivElement) {
         return;
       }
       if (page === "form") return;
-      if (page === "performance") { renderPerformanceReview(); if (currentTeam) renderDataConfidence(currentTeam); await loadTransferDecisionHistory(); if (fplTrendLoadedManagerId !== selectedManagerId) await loadFplTrend(); return; }
+      if (page === "performance") { renderPerformanceReview(); if (currentTeam) renderDataConfidence(currentTeam); await loadTransferDecisionHistory(); await loadAutomaticManagerReview(); if (fplTrendLoadedManagerId !== selectedManagerId) await loadFplTrend(); return; }
       if (page === "watchlist") { await loadWatchlist(); return; }
       if (page === "transfer-lab") {
         await loadTransferLab();
