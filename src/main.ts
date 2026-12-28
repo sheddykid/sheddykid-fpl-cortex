@@ -447,6 +447,7 @@ function startApp(root: HTMLDivElement) {
   let fplTrendOpen = false;
   let fplTrendLoadedManagerId: number | null = null;
   let fplTrendRequestVersion = 0;
+  let fplTrendRefreshTimer: number | null = null;
 
 
   const setNotice = (id: string, message: string, kind: "info" | "success" | "error" = "info") => {
@@ -893,7 +894,15 @@ function startApp(root: HTMLDivElement) {
       if (content) content.hidden = true;
       if (error) {
         error.hidden = false;
-        error.textContent = errorValue instanceof Error ? errorValue.message : "Could not load your FPL history.";
+        error.replaceChildren(document.createTextNode(
+          errorValue instanceof Error ? errorValue.message : "Could not load your FPL history."
+        ));
+        const retry = document.createElement("button");
+        retry.type = "button";
+        retry.className = "fpl-trend-retry";
+        retry.textContent = "Try again";
+        retry.addEventListener("click", () => void loadFplTrend());
+        error.append(" ", retry);
       }
     }
   };
@@ -904,8 +913,16 @@ function startApp(root: HTMLDivElement) {
     const panel = document.getElementById("fpl-trend-panel");
     if (button) button.setAttribute("aria-expanded", String(fplTrendOpen));
     if (panel) panel.hidden = !fplTrendOpen;
-    if (fplTrendOpen && selectedManagerId !== null && fplTrendLoadedManagerId !== selectedManagerId) {
-      void loadFplTrend();
+    if (fplTrendOpen) {
+      if (selectedManagerId !== null && fplTrendLoadedManagerId !== selectedManagerId) void loadFplTrend();
+      if (fplTrendRefreshTimer === null) {
+        fplTrendRefreshTimer = window.setInterval(() => {
+          if (fplTrendOpen && selectedManagerId !== null) void loadFplTrend();
+        }, 60_000);
+      }
+    } else if (fplTrendRefreshTimer !== null) {
+      window.clearInterval(fplTrendRefreshTimer);
+      fplTrendRefreshTimer = null;
     }
   };
 
@@ -994,7 +1011,7 @@ function startApp(root: HTMLDivElement) {
                         </div>
                       </div>
                       <div id="fpl-trend-loading" class="fpl-trend-loading" hidden>Loading your FPL history…</div>
-                      <p id="fpl-trend-error" class="fpl-trend-error" role="alert" hidden></p>
+                      <div id="fpl-trend-error" class="fpl-trend-error" role="alert" hidden></div>
                       <div id="fpl-trend-content" hidden>
                         <div class="fpl-trend-stats">
                           <div><span>Current overall rank</span><strong class="fpl-trend-rank"><span id="fpl-trend-overall-value">—</span><span id="fpl-trend-overall-arrow" class="fpl-trend-arrow"></span></strong></div>
