@@ -1867,3 +1867,15 @@ td:first-child {
   .fpl-trend-trigger,
   .fpl-trend-trigger-chevron { transition: none; }
 }
+
+.fpl-trend-retry {
+  margin-left: 8px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  font-weight: 750;
+  cursor: pointer;
+  text-decoration: underline;
+}
