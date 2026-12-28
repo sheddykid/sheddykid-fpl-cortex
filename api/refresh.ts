@@ -1,0 +1,185 @@
+import type { VercelRequest, VercelResponse } from "../src/vercel-types.js";
+import { metric } from "@vercel/functions";
+import { checked, getDb } from "../src/fpl/db.js";
+import { fplGet } from "../src/fpl/api.js";
+import { syncManager } from "../src/fpl/sync.js";
+
+export const config = { maxDuration: 300 };
+
+type Bootstrap = { events: any[]; teams: any[]; elements: any[] };
+
+async function refreshGlobalData() {
+  const db = getDb();
+  const bootstrap = await fplGet<Bootstrap>("bootstrap-static/");
+  const fixtures = await fplGet<any[]>("fixtures/");
+  const season = await checked<any>(
+    db.from("seasons").select("id").eq("is_current", true).limit(1).maybeSingle()
+  );
+  if (!season) throw new Error("No current FPL season is configured in the database.");
+
+  const [savedTeams, savedPlayers] = await Promise.all([
+    checked<any[]>(db.from("teams").select("*").eq("season_id", season.id)),
+    checked<any[]>(db.from("player_seasons").select("*").eq("season_id", season.id))
+  ]);
+  const teamByFplId = new Map<number, any>(savedTeams.map(row => [Number(row.fpl_team_id), row]));
+  const playerByFplId = new Map<number, any>(savedPlayers.map(row => [Number(row.fpl_player_id), row]));
+
+  const teamRows = bootstrap.teams.flatMap(team => {
+    const existing = teamByFplId.get(Number(team.id));
+    if (!existing) return [];
+    return [{
+      ...existing,
+      strength_overall_home: team.strength_overall_home,
+      strength_overall_away: team.strength_overall_away,
+      strength_attack_home: team.strength_attack_home,
+      strength_attack_away: team.strength_attack_away,
+      strength_defence_home: team.strength_defence_home,
+      strength_defence_away: team.strength_defence_away
+    }];
+  });
+  if (teamRows.length) {
+    await checked(db.from("teams").upsert(teamRows, { onConflict: "season_id,fpl_team_id" }));
+  }
+
+  const playerRows = bootstrap.elements.flatMap(player => {
+    const existing = playerByFplId.get(Number(player.id));
+    if (!existing) return [];
+    return [{
+      ...existing,
+      status: player.status ?? existing.status,
+      chance_of_playing_next_round: player.chance_of_playing_next_round ?? null,
+      news: player.news ?? "",
+      news_added_at: player.news_added ?? null,
+      source_updated_at: new Date().toISOString()
+    }];
+  });
+  if (playerRows.length) {
+    await checked(db.from("player_seasons").upsert(playerRows, { onConflict: "season_id,fpl_player_id" }));
+  }
+
+  const fixtureRows = fixtures.flatMap(fixture => {
+    const home = teamByFplId.get(Number(fixture.team_h));
+    const away = teamByFplId.get(Number(fixture.team_a));
+    if (!home || !away) return [];
+    return [{
+      season_id: season.id,
+      fpl_fixture_id: fixture.id,
+      gameweek: fixture.event,
+      team_h_id: home.id,
+      team_a_id: away.id,
+      kickoff_time: fixture.kickoff_time,
+      finished: Boolean(fixture.finished),
+      team_h_score: fixture.team_h_score,
+      team_a_score: fixture.team_a_score,
+      difficulty_home: fixture.team_h_difficulty,
+      difficulty_away: fixture.team_a_difficulty,
+      source_updated_at: new Date().toISOString()
+    }];
+  });
+  if (fixtureRows.length) {
+    await checked(db.from("fixtures").upsert(fixtureRows, { onConflict: "season_id,fpl_fixture_id" }));
+  }
+
+  return {
+    season_id: season.id,
+    teams_updated: teamRows.length,
+    players_updated: playerRows.length,
+    fixtures_updated: fixtureRows.length
+  };
+}
+
+async function processDeadlineTransition() {
+  const db = getDb();
+  const bootstrap = await fplGet<Bootstrap>("bootstrap-static/");
+  const now = Date.now();
+  const eligibleEvents = (bootstrap.events ?? [])
+    .filter(event => event.deadline_time
+      && new Date(event.deadline_time).getTime() + 10 * 60_000 <= now)
+    .sort((left, right) => new Date(right.deadline_time).getTime() - new Date(left.deadline_time).getTime());
+  const closedEvent = eligibleEvents[0];
+  if (!closedEvent) return { transition_processed: false, reason: "No official FPL deadline has passed by at least ten minutes." };
+
+  const season = await checked<any>(
+    db.from("seasons").select("id").eq("is_current", true).limit(1).maybeSingle()
+  );
+  if (!season) throw new Error("No current FPL season is configured in the database.");
+  const stateKey = "gameweek_transition:" + season.id;
+  const state = await checked<any>(
+    db.from("system_state").select("value").eq("key", stateKey).maybeSingle()
+  );
+  const lastProcessed = Number(state?.value?.last_processed_gameweek ?? 0);
+  if (Number(closedEvent.id) <= lastProcessed) {
+    return { transition_processed: false, reason: "This gameweek transition has already been processed.", gameweek: closedEvent.id };
+  }
+
+  const managers = await checked<Array<{ fpl_manager_id: number }>>(
+    db.from("managers").select("fpl_manager_id").not("owner_user_id", "is", null)
+      .order("created_at", { ascending: true })
+  );
+  const results: Array<{ manager_id: number; ok: boolean; error?: string }> = [];
+  for (const manager of managers) {
+    try {
+      await syncManager(Number(manager.fpl_manager_id));
+      results.push({ manager_id: Number(manager.fpl_manager_id), ok: true });
+    } catch (error) {
+      results.push({
+        manager_id: Number(manager.fpl_manager_id),
+        ok: false,
+        error: error instanceof Error ? error.message : "Manager sync failed."
+      });
+    }
+  }
+  const failures = results.filter(result => !result.ok);
+  if (failures.length) {
+    throw new Error("Gameweek transition sync incomplete for " + failures.length + " of " + managers.length + " linked managers. The next scheduled run will retry.");
+  }
+
+  await checked(db.from("system_state").upsert({
+    key: stateKey,
+    value: {
+      last_processed_gameweek: Number(closedEvent.id),
+      deadline_time: closedEvent.deadline_time,
+      processed_at: new Date().toISOString(),
+      managers_synced: managers.length
+    },
+    updated_at: new Date().toISOString()
+  }, { onConflict: "key" }));
+
+  return {
+    transition_processed: true,
+    closed_gameweek: Number(closedEvent.id),
+    managers_synced: managers.length
+  };
+}
+
+export default async function handler(req: VercelRequest, res: VercelResponse) {
+  const startedAt = performance.now();
+  let outcome = "error";
+  try {
+    if (req.method !== "GET") {
+      res.setHeader("Allow", "GET");
+      return res.status(405).json({ error: "Method not allowed." });
+    }
+    const secret = process.env.CRON_SECRET;
+    if (!secret || req.headers.authorization !== "Bearer " + secret) {
+      return res.status(401).json({ error: "Unauthorized scheduled refresh." });
+    }
+    const global = await refreshGlobalData();
+    const transition = await processDeadlineTransition();
+    outcome = "success";
+    return res.status(200).json({
+      ok: true,
+      refreshed_at: new Date().toISOString(),
+      global,
+      transition
+    });
+  } catch (error) {
+    return res.status(502).json({
+      ok: false,
+      error: error instanceof Error ? error.message : "Scheduled FPL refresh failed."
+    });
+  } finally {
+    metric("fpl.scheduled_refresh.requests", 1, { outcome });
+    metric("fpl.scheduled_refresh.duration_ms", performance.now() - startedAt);
+  }
+}
