@@ -31,11 +31,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       if(!picksResponse.ok||!liveResponse.ok)return {gameweek:week.event,available:false,points:week.points,notes:["Official picks or live match data is not available yet."]};
       const [picks,live]=await Promise.all([picksResponse.json(),liveResponse.json()]);
       const liveById=new Map((live.elements??[]).map((item:any)=>[Number(item.id),Number(item.stats?.total_points??0)]));
-      const selected=(picks.picks??[]).map((pick:any)=>({id:Number(pick.element),position:Number(pick.position),multiplier:Number(pick.multiplier??0),captain:Boolean(pick.is_captain),vice:Boolean(pick.is_vice_captain),points:liveById.get(Number(pick.element))??0}));
-      const actualXi=selected.filter(p=>p.multiplier>0).reduce((sum,p)=>sum+p.points*p.multiplier,0);
-      const captain=selected.find(p=>p.captain);
-      const captainEligible=selected.filter(p=>p.position<=11);\n      const bestOwned=captainEligible.reduce((best,p)=>p.points>best.points?p:best,captainEligible[0]??{points:0,id:0});
-      const benchPoints=selected.filter(p=>p.position>11&&p.multiplier===0).reduce((sum,p)=>sum+p.points,0);
+      type SelectedPick={id:number;position:number;multiplier:number;captain:boolean;vice:boolean;points:number};
+      const selected:SelectedPick[]=(picks.picks??[]).map((pick:any)=>({id:Number(pick.element),position:Number(pick.position),multiplier:Number(pick.multiplier??0),captain:Boolean(pick.is_captain),vice:Boolean(pick.is_vice_captain),points:liveById.get(Number(pick.element))??0}));
+      const actualXi=selected.filter((p:SelectedPick)=>p.multiplier>0).reduce((sum:number,p:SelectedPick)=>sum+p.points*p.multiplier,0);
+      const captain=selected.find((p:SelectedPick)=>p.captain);
+      const captainEligible=selected.filter((p:SelectedPick)=>p.position<=11);
+      const bestOwned=captainEligible.reduce((best:SelectedPick,p:SelectedPick)=>p.points>best.points?p:best,captainEligible[0]??{id:0,position:0,multiplier:0,captain:false,vice:false,points:0});
+      const benchPoints=selected.filter((p:SelectedPick)=>p.position>11&&p.multiplier===0).reduce((sum:number,p:SelectedPick)=>sum+p.points,0);
       const captainGap=captain?Math.max(0,bestOwned.points-captain.points):0;
       const notes:string[]=[];
       if(benchPoints>=8)notes.push(`${benchPoints} points were left on the bench before automatic substitutions.`);
