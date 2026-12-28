@@ -1878,29 +1878,6 @@ function startApp(root: HTMLDivElement) {
     const actualBody = document.getElementById("actual-transfers-body");
     if (!(actualBody instanceof HTMLTableSectionElement)) return;
     if (body instanceof HTMLTableSectionElement) body.replaceChildren(); actualBody.replaceChildren();
-    let count = 0;
-    for (const run of history.runs) for (const decision of run.decisions) {
-      count += 1;
-      const rec = decision.recommendation as any; const row = document.createElement("tr");
-      appendCell(row, `GW${run.gameweek}`); appendCell(row, formatDate(run.generated_at));
-      appendCell(row, rec.outgoing?.name ?? "—"); appendCell(row, rec.incoming?.name ?? "—");
-      appendCell(row, rec.selling_price_m == null ? "—" : `£${Number(rec.selling_price_m).toFixed(1)}m`);
-      appendCell(row, rec.score_gain == null ? "—" : `+${Number(rec.score_gain).toFixed(1)}`);
-      appendCell(row, String(rec.urgency ?? decision.action).replaceAll("_", " "));
-      const status = String(decision.rationale?.manager_status ?? (decision.accepted === null ? "unrecorded" : decision.accepted ? "kept" : "rejected"));
-      const cell = document.createElement("td"); const select = document.createElement("select"); select.className = "decision-status-select";
-      for (const [value,label] of [["unrecorded","Not recorded"],["kept","Kept / considering"],["deferred","Deferred"],["rejected","Rejected"],["made","Marked as made"]] as const) select.add(new Option(label,value));
-      select.value = ["kept","deferred","rejected","made"].includes(status) ? status : "unrecorded";
-      select.addEventListener("change", async () => {
-        if (!selectedManagerId || select.value === "unrecorded") return;
-        select.disabled = true;
-        try { await callMcpTool("update_transfer_decision",{team_id:selectedManagerId,decision_id:decision.id,status:select.value}); setPageNotice("Decision status saved.","success"); }
-        catch(error) { setPageNotice(error instanceof Error ? error.message : "Unable to save this decision.","error"); select.value=status; }
-        finally { select.disabled=false; }
-      });
-      cell.append(select); row.append(cell); body.append(row);
-    }
-    if (body instanceof HTMLTableSectionElement && !count) appendEmptyRow(body,"No saved transfer recommendations yet.",8);
     for (const transfer of history.actual_transfers) {
       const row = document.createElement("tr"); appendCell(row,`GW${transfer.gameweek}`);
       appendCell(row,transfer.transfer_time ? formatDate(transfer.transfer_time) : "—");
