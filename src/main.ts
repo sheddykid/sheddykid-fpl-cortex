@@ -337,7 +337,7 @@ const fplTrendSchema = z.object({
 });
 type FplTrendData = z.infer<typeof fplTrendSchema>;
 
-type PageId = "overview" | "planner" | "players" | "transfer-lab" | "fixtures" | "rank" | "injuries" | "set-pieces" | "form" | "performance" | "watchlist" | "decision-history";
+type PageId = "overview" | "planner" | "players" | "transfer-lab" | "fixtures" | "rank" | "injuries" | "news-inbox" | "set-pieces" | "form" | "performance" | "watchlist" | "decision-history";
 type LinkedManager = z.infer<typeof linkedManagerSchema>;
 type TeamData = z.infer<typeof teamResponseSchema>;
 type GameweekPlan = z.infer<typeof gameweekPlanSchema>;
@@ -351,6 +351,7 @@ const pageDetails: Record<PageId, { label: string; title: string; subtitle: stri
   fixtures: { label: "FIXTURES & TEAMS", title: "Read the fixture slate.", subtitle: "Upcoming opponents, home/away context and official FPL difficulty." },
   rank: { label: "RANK & CHIPS", title: "Plan the season strategy.", subtitle: "Rank context, ownership, chip history and squad fixture coverage." },
   injuries: { label: "AVAILABILITY", title: "Check player availability.", subtitle: "Official FPL availability and news for flagged players across the league." },
+  "news-inbox": { label: "NEWS INBOX", title: "The latest player news.", subtitle: "A priority inbox for updates affecting your squad and tracked watchlist players." },
   "set-pieces": { label: "SET PIECES", title: "Track set-piece roles.", subtitle: "Published penalty, corner and free-kick ordering signals across the player pool." },
   form: { label: "PLAYER FORM", title: "Review recent returns.", subtitle: "Search any player and inspect their recent FPL match history." },
   performance: { label: "PERFORMANCE REVIEW", title: "Understand your recent results.", subtitle: "Review points, bench returns, transfer costs and rank movement across your latest completed gameweeks." },
@@ -366,6 +367,7 @@ const pageNavigation: Array<{ id: PageId; label: string; section: string }> = [
   { id: "fixtures", label: "Fixtures & teams", section: "Analysis" },
   { id: "rank", label: "Rank & chips", section: "Analysis" },
   { id: "injuries", label: "Injury watch", section: "Analysis" },
+  { id: "news-inbox", label: "News inbox", section: "Analysis" },
   { id: "set-pieces", label: "Set pieces", section: "Analysis" },
   { id: "form", label: "Player form", section: "Analysis" },
   { id: "performance", label: "Performance review", section: "Analysis" }
@@ -1137,6 +1139,8 @@ function startApp(root: HTMLDivElement) {
 
                 ${pageMarkup.injuries}
 
+                ${pageMarkup.newsInbox}
+
                 ${pageMarkup.setPieces}
 
                 ${pageMarkup.form}
@@ -1193,7 +1197,7 @@ ${pageMarkup.performance}
       transferLabTransfers = 0;
       void loadSelectedManager();
     });
-    document.getElementById("sign-out")?.addEventListener("click", () => {
+    document.getElementById("news-inbox-refresh")?.addEventListener("click", () => { void showPage("news-inbox"); });\n    document.getElementById("news-inbox-filter")?.addEventListener("change", () => { if (latestInjuryReport) renderNewsInbox(latestInjuryReport); });\n    document.getElementById("sign-out")?.addEventListener("click", () => {
       void signOut();
     });
     const sidebar = document.getElementById("main-sidebar");
@@ -1710,7 +1714,7 @@ ${pageMarkup.performance}
         await loadTransferLab();
         return;
       }
-      if (page === "injuries" || page === "set-pieces") {
+      if (page === "news-inbox") {\n        const parsed = injuryReportSchema.safeParse(await callMcpTool("get_injury_report"));\n        if (requestVersion !== pageRequestVersion) return;\n        if (!parsed.success) throw new Error("The player news feed returned data in an unexpected format.");\n        latestInjuryReport = parsed.data;\n        renderNewsInbox(parsed.data);\n        setPageNotice(parsed.data.caveat ?? "News is sourced from the latest available FPL availability feed. Refresh to check for changes.", "info");\n        return;\n      }\n      if (page === "injuries" || page === "set-pieces") {
         const toolName = page === "injuries" ? "get_injury_report" : "get_set_piece_takers";
         const response = await callMcpTool(toolName);
         if (requestVersion !== pageRequestVersion) return;
@@ -2458,6 +2462,52 @@ ${pageMarkup.performance}
     return changes.length + " recent availability/news changes"
       + (urgent ? "; " + urgent + " urgent" : "")
       + (improved ? "; " + improved + " improved" : "") + ". " + latest;
+  };
+
+  const renderNewsInbox = (report: z.infer<typeof injuryReportSchema>) => {
+    const body = document.getElementById("news-inbox-body");
+    if (!(body instanceof HTMLTableSectionElement)) return;
+    body.replaceChildren();
+    const squad = currentTeam?.latest_snapshot?.squad ?? [];
+    const owned = new Map<number, string>();
+    for (const slot of squad) if (slot.player) owned.set(slot.player.fpl_player_id, slot.player.web_name);
+    const tracked = new Map(readWatchlist().map(entry => [entry.player_id, entry.name]));
+    const filter = document.getElementById("news-inbox-filter");
+    const mode = filter instanceof HTMLSelectElement ? filter.value : "all";
+    const changes = report.recent_changes ?? [];
+    const changeByPlayer = new Map<number, typeof changes[number]>();
+    for (const change of changes) if (!changeByPlayer.has(change.player_id)) changeByPlayer.set(change.player_id, change);
+    const entries = report.players.filter(item => {
+      if (!item.player_id) return false;
+      const isOwned = owned.has(item.player_id);
+      const isTracked = tracked.has(item.player_id);
+      return mode === "owned" ? isOwned : mode === "watchlist" ? isTracked : mode === "urgent" ? (isOwned || isTracked) && (changeByPlayer.get(item.player_id)?.severity === "urgent" || item.status === "i" || item.status === "u" || item.chance_of_playing_next_round === 0) : isOwned || isTracked;
+    }).map(item => {
+      const change = item.player_id ? changeByPlayer.get(item.player_id) : undefined;
+      const group = item.player_id && owned.has(item.player_id) ? "Your squad" : "Watchlist";
+      const severity = change?.severity ?? (item.status === "i" || item.status === "u" || item.chance_of_playing_next_round === 0 ? "urgent" : item.chance_of_playing_next_round !== null && item.chance_of_playing_next_round <= 50 ? "warning" : "update");
+      return { item, change, group, severity, date: change?.changed_at ?? report.monitor_checked_at ?? "" };
+    }).sort((a,b) => {
+      const rank = (value:string) => value === "urgent" ? 0 : value === "warning" ? 1 : value === "improved" ? 2 : 3;
+      return rank(a.severity)-rank(b.severity) || b.date.localeCompare(a.date);
+    });
+    for (const entry of entries) {
+      const row = document.createElement("tr");
+      const name = document.createElement("td"); name.textContent = entry.item.name; row.append(name);
+      appendCell(row, entry.group);
+      const priority = document.createElement("td");
+      priority.textContent = entry.severity === "urgent" ? "Urgent" : entry.severity === "warning" ? "Monitor" : entry.severity === "improved" ? "Improved" : "Update";
+      priority.className = "news-priority-" + entry.severity; row.append(priority);
+      appendCell(row, entry.item.team ?? "—");
+      appendCell(row, entry.item.status.toUpperCase());
+      appendCell(row, entry.item.chance_of_playing_next_round === null ? "Unknown" : entry.item.chance_of_playing_next_round + "%");
+      appendCell(row, entry.change?.summary ?? entry.item.news ?? "No additional news supplied by FPL.");
+      appendCell(row, entry.date ? formatDate(entry.date) : "Not timestamped");
+      body.append(row);
+    }
+    if (!entries.length) appendEmptyRow(body, mode === "watchlist" ? "No current FPL news for your pinned watchlist players." : mode === "urgent" ? "No urgent squad or watchlist updates are currently recorded." : "No current FPL news matches this inbox filter.", 8);
+    setText("news-inbox-count", String(entries.length) + " updates");
+    setText("news-inbox-updated", report.monitor_checked_at ? "Last checked " + formatDate(report.monitor_checked_at) : "Latest FPL feed; update time unavailable");
   };
 
   const renderFullInjuryReport = (report: z.infer<typeof injuryReportSchema>) => {
