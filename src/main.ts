@@ -297,6 +297,15 @@ const setPieceReportSchema = z.object({
 }).passthrough();
 
 
+const gameweekEventsSchema = z.object({
+  events: z.array(z.object({
+    id: z.number().int(),
+    deadline_time: z.string().nullable(),
+    is_current: z.boolean(),
+    is_next: z.boolean()
+  }))
+});
+
 const fplTrendSchema = z.object({
   manager: z.string(),
   managerId: z.number().int(),
@@ -448,6 +457,7 @@ function startApp(root: HTMLDivElement) {
   let fplTrendLoadedManagerId: number | null = null;
   let fplTrendRequestVersion = 0;
   let fplTrendRefreshTimer: number | null = null;
+  let deadlineRequestVersion = 0;
 
 
   const setNotice = (id: string, message: string, kind: "info" | "success" | "error" = "info") => {
@@ -996,39 +1006,25 @@ function startApp(root: HTMLDivElement) {
                     </form>
                     <p id="manager-notice" class="notice" role="status" aria-live="polite"></p>
                   </section>
-                  <section class="fpl-trend-widget">
-                    <button id="fpl-trend-toggle" class="fpl-trend-trigger" type="button" aria-expanded="false" aria-controls="fpl-trend-panel">
-                      <span class="fpl-trend-trigger-label"><span class="fpl-trend-trigger-mark">↗</span> FPL season trend</span>
-                      <span class="fpl-trend-trigger-chevron" aria-hidden="true">⌄</span>
-                    </button>
-                    <section id="fpl-trend-panel" class="fpl-trend-panel" hidden aria-live="polite">
-                      <div class="fpl-trend-panel-heading">
-                        <div>
-                          <span class="fpl-trend-eyebrow">SEASON IN PROGRESS</span>
-                          <h3>Overall rank journey</h3>
-                          <p>Your live rank compared with the previous completed gameweek.</p>
-                          <span id="fpl-trend-manager" class="sr-only"></span>
-                        </div>
-                      </div>
-                      <div id="fpl-trend-loading" class="fpl-trend-loading" hidden>Loading your FPL history…</div>
-                      <div id="fpl-trend-error" class="fpl-trend-error" role="alert" hidden></div>
-                      <div id="fpl-trend-content" hidden>
-                        <div class="fpl-trend-stats">
-                          <div><span>Current overall rank</span><strong class="fpl-trend-rank"><span id="fpl-trend-overall-value">—</span><span id="fpl-trend-overall-arrow" class="fpl-trend-arrow"></span></strong></div>
-                          <div><span>Nigeria rank</span><strong class="fpl-trend-rank"><span id="fpl-trend-nigeria-value">—</span><span id="fpl-trend-nigeria-arrow" class="fpl-trend-arrow"></span></strong></div>
-                          <div><span>Total points</span><strong id="fpl-trend-total-points">—</strong></div>
-                        </div>
-                        <div id="fpl-trend-chart" class="fpl-trend-chart-wrap"></div>
-                        <div class="fpl-trend-footer"><a id="fpl-trend-profile" href="https://fantasy.premierleague.com/" target="_blank" rel="noreferrer">View my FPL profile ↗</a></div>
-                      </div>
-                    </section>
-                  </section>
                   <div class="stat-grid">
                     <article class="stat-card"><span class="stat-label">Present gameweek</span><strong id="stat-points">—</strong><span id="stat-gameweek" class="stat-footnote">Current FPL gameweek</span></article>
                     <article class="stat-card"><span class="stat-label">Overall points</span><strong id="stat-overall-points">—</strong><span class="stat-footnote">Season total</span></article>
                     <article class="stat-card"><span class="stat-label">Overall rank</span><strong><span id="stat-rank">—</span><span id="stat-rank-trend" class="rank-trend" aria-hidden="true"></span></strong></article>
                     <article class="stat-card"><span class="stat-label">Team value</span><strong id="stat-value">—</strong><span id="stat-bank" class="stat-footnote">Bank —</span></article>
                   </div>
+                  <section class="fpl-trend-widget">
+                    <button id="fpl-trend-toggle" class="fpl-trend-trigger" type="button" aria-expanded="false" aria-controls="fpl-trend-panel">
+                      <span class="fpl-trend-trigger-label"><span class="fpl-trend-trigger-mark">↗</span> FPL trend</span>
+                      <span class="fpl-trend-trigger-chevron" aria-hidden="true">⌄</span>
+                    </button>
+                    <section id="fpl-trend-panel" class="fpl-trend-panel" hidden aria-live="polite">
+                      <div id="fpl-trend-loading" class="fpl-trend-loading" hidden>Loading your FPL history…</div>
+                      <div id="fpl-trend-error" class="fpl-trend-error" role="alert" hidden></div>
+                      <div id="fpl-trend-content" hidden>
+                        <div id="fpl-trend-chart" class="fpl-trend-chart-wrap"></div>
+                      </div>
+                    </section>
+                  </section>
                   <div class="content-grid">
                     <section class="content-card">
                       <div class="card-heading"><div><p class="eyebrow">LATEST SNAPSHOT</p><h3>Squad</h3></div><span id="snapshot-time" class="muted small"></span></div>
@@ -1047,6 +1043,14 @@ function startApp(root: HTMLDivElement) {
                 </section>
 
                 <section id="page-view-planner" class="page-view" hidden>
+                  <section class="planner-deadline" aria-live="polite">
+                    <div class="planner-deadline-copy">
+                      <span class="planner-deadline-eyebrow">GAMEWEEK DEADLINE</span>
+                      <strong id="planner-deadline-gameweek">Gameweek —</strong>
+                      <span id="planner-deadline-time">Checking official FPL deadline…</span>
+                    </div>
+                    <span class="planner-deadline-icon" aria-hidden="true">◷</span>
+                  </section>
                   <div class="stat-grid planner-stats">
                     <article class="stat-card"><span class="stat-label">Free transfers</span><strong id="plan-free-transfers">—</strong><span class="stat-footnote">Available this gameweek</span></article>
                     <article class="stat-card"><span class="stat-label">Recommended formation</span><strong id="plan-formation">—</strong><span class="stat-footnote">FPL legal XI</span></article>
@@ -1748,7 +1752,42 @@ function startApp(root: HTMLDivElement) {
     if (modal) modal.hidden = true;
   };
 
+  const loadGameweekDeadline = async (gameweek: number) => {
+    const requestVersion = ++deadlineRequestVersion;
+    setText("planner-deadline-gameweek", `Gameweek ${gameweek}`);
+    setText("planner-deadline-time", "Checking official FPL deadline…");
+    try {
+      const response = await fetch("/api/gameweek-info", { cache: "no-store" });
+      const payload = await readJson(response);
+      if (!response.ok) throw new Error("The official FPL deadline is temporarily unavailable.");
+      const parsed = gameweekEventsSchema.safeParse(payload);
+      if (!parsed.success) throw new Error("The deadline service returned unexpected data.");
+      if (requestVersion !== deadlineRequestVersion) return;
+      const event = parsed.data.events.find(item => item.id === gameweek);
+      if (!event?.deadline_time) {
+        setText("planner-deadline-time", "Deadline not yet published by FPL.");
+        return;
+      }
+      const deadline = new Date(event.deadline_time);
+      setText("planner-deadline-time", Number.isNaN(deadline.getTime())
+        ? "Deadline not yet published by FPL."
+        : deadline.toLocaleString(undefined, {
+          weekday: "short",
+          day: "numeric",
+          month: "short",
+          year: "numeric",
+          hour: "numeric",
+          minute: "2-digit",
+          timeZoneName: "short"
+        }));
+    } catch (error) {
+      if (requestVersion !== deadlineRequestVersion) return;
+      setText("planner-deadline-time", error instanceof Error ? error.message : "Deadline unavailable.");
+    }
+  };
+
   const renderGameweekPlan = (plan: GameweekPlan) => {
+    if (activePage === "planner") void loadGameweekDeadline(plan.gameweek);
     setText("stat-overall-points", plan.overall_points?.toLocaleString() ?? "—");
     setText("stat-rank", plan.rank?.toLocaleString() ?? "—");
     setText("plan-free-transfers", currentTeam?.live?.free_transfers?.toString() ?? "—");
@@ -2396,7 +2435,7 @@ function startApp(root: HTMLDivElement) {
       ? undefined
       : team.recent_gameweeks.find(result => result.gameweek === currentGameweek - 1);
     const displayName = team.manager.display_name || `FPL team ${team.manager.fpl_manager_id}`;
-    setText("season-label", `SEASON ${team.season_id}`);
+    setText("season-label", currentGameweek ? `GAMEWEEK ${currentGameweek}` : "GAMEWEEK —");
     setText("team-title", displayName);
     setText("sidebar-team-title", displayName);
     const livePoints = team.live?.points ?? lastGameweek?.points ?? null;
