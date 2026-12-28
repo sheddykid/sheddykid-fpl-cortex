@@ -1,6 +1,7 @@
 import { createClient, type Session } from "@supabase/supabase-js";
 import { z } from "zod";
 import "./site.css";
+import { pageMarkup } from "./pages/index.js";
 
 const app = document.querySelector<HTMLDivElement>("#app");
 if (!app) throw new Error("The FPL Cortex app root is missing.");
@@ -1122,280 +1123,28 @@ function startApp(root: HTMLDivElement) {
               <p id="page-status" class="notice page-status-quiet" role="status" aria-live="polite"></p>
 
               <div id="team-content" hidden>
-                <section id="page-view-overview" class="page-view">
-                  <section id="overview-onboarding" class="connect-panel" hidden>
-                    <div class="connect-copy">
-                      <p class="eyebrow">YOUR TEAM</p>
-                      <h2>Connect your FPL team once</h2>
-                      <p class="muted">Use the public team ID from your FPL entry URL. This does not verify account ownership.</p>
-                      <a class="text-link" href="https://fantasy.premierleague.com/" target="_blank" rel="noreferrer">Open the official FPL site to find your ID ↗</a>
-                    </div>
-                    <form id="link-team-form" class="connect-form">
-                      <label for="manager-id">Public FPL team ID</label>
-                      <input id="manager-id" name="manager_id" type="number" min="1" step="1" placeholder="e.g. 2451350" required />
-                      <button id="link-team-button" class="button button-primary" type="submit">Connect team</button>
-                    </form>
-                    <p id="manager-notice" class="notice" role="status" aria-live="polite"></p>
-                  </section>
-                  
-                  <div class="stat-grid">
-                    <article class="stat-card"><span class="stat-label">Present gameweek</span><strong id="stat-points">—</strong><span id="stat-gameweek" class="stat-footnote">Current FPL gameweek</span></article>
-                    <article class="stat-card"><span class="stat-label">Overall points</span><strong id="stat-overall-points">—</strong><span class="stat-footnote">Season total</span></article>
-                    <article class="stat-card"><span class="stat-label">Overall rank</span><strong><span id="stat-rank">—</span><span id="stat-rank-trend" class="rank-trend" aria-hidden="true"></span></strong></article>
-                    <article class="stat-card"><span class="stat-label">Team value</span><strong id="stat-value">—</strong><span id="stat-bank" class="stat-footnote">Bank —</span></article>
-                  </div>
-                  <div class="content-grid">
-                    <section class="content-card">
-                      <div class="card-heading"><div><p class="eyebrow">LATEST SNAPSHOT</p><h3>Squad</h3></div><span id="snapshot-time" class="muted small"></span></div>
-                      <div class="table-wrap"><table><thead><tr><th>Player</th><th>Club</th><th>Position</th><th>Price</th><th>Role</th></tr></thead><tbody id="squad-body"></tbody></table></div><p class="table-note"><strong>NB:</strong> G = Goalkeeper, D = Defender, M = Midfielder, F = Forward.</p>
-                    </section>
-                    <section class="content-card">
-                      <div class="card-heading"><div><p class="eyebrow">FORM GUIDE</p><h3>Recent gameweeks</h3></div></div>
-                      <div class="table-wrap"><table><thead><tr><th>GW</th><th>Points</th><th>Transfers</th><th>Rank</th></tr></thead><tbody id="gameweek-body"></tbody></table></div>
-                    </section>
-                  </div>
-                  <div class="content-card overview-cta">
-                    <div><p class="eyebrow">NEXT DEADLINE</p><h3>Ready to plan your next gameweek?</h3><p class="muted">Review a full XI, bench order, captain, transfer options and the evidence behind each recommendation.</p></div>
-                    <a class="button button-primary" href="#/planner">Open gameweek planner</a>
-                  </div>
-                  <p id="last-sync" class="last-sync"></p>
-                </section>
+                ${pageMarkup.overview}
 
-                <section id="page-view-planner" class="page-view" hidden>
-                  <section class="planner-deadline" aria-live="polite">
-                    <div class="planner-deadline-copy">
-                      <span class="planner-deadline-eyebrow">GAMEWEEK DEADLINE</span>
-                      <strong id="planner-deadline-gameweek">Gameweek —</strong>
-                      <span id="planner-deadline-time">Checking official FPL deadline…</span>
-                    </div>
-                    <span class="planner-deadline-icon" aria-hidden="true">◷</span>
-                  </section>
-                  <div class="stat-grid planner-stats">
-                    <article class="stat-card"><span class="stat-label">Free transfers</span><strong id="plan-free-transfers">—</strong><span class="stat-footnote">Available this gameweek</span></article>
-                    <article class="stat-card"><span class="stat-label">Recommended formation</span><strong id="plan-formation">—</strong><span class="stat-footnote">FPL legal XI</span></article>
-                    <article class="stat-card"><span class="stat-label">Team bank</span><strong id="plan-bank">—</strong><span class="stat-footnote">Current FPL balance</span></article>
-                    <article class="stat-card"><span class="stat-label">Overall rank</span><strong id="plan-rank">—</strong><span class="stat-footnote">Latest public rank</span></article>
-                  </div>
-                  <div class="content-grid">
-                    <section class="content-card captain-feature">
-                      <div class="card-heading"><div><p class="eyebrow">CAPTAIN PICK</p><h3 id="plan-captain">Loading…</h3></div><span class="score-badge" id="captain-score">—</span></div>
-                      <p id="plan-vice" class="muted"></p>
-                      <ol id="captain-shortlist" class="insight-list"></ol>
-                    </section>
-                    <section class="content-card">
-                      <div class="card-heading"><div><p class="eyebrow">METHOD</p><h3>How the score works</h3></div></div>
-                      <p id="plan-method" class="method-note"></p>
-                      <ul id="plan-notes" class="insight-list insight-list-plain"></ul>
-                    </section>
-                  </div>
-                  <section class="content-card page-card">
-                    <div class="card-heading"><div><p class="eyebrow">RECOMMENDED XI</p><h3>Starting lineup</h3></div></div>
-                    <div class="table-wrap"><table><thead><tr><th>Player</th><th>Position</th><th>Club</th><th>Fixture</th><th>FDR</th><th>Score</th><th>Availability</th></tr></thead><tbody id="starting-xi-body"></tbody></table></div><p class="table-note"><strong>NB:</strong> G = Goalkeeper, D = Defender, M = Midfielder, F = Forward.</p>
-                  </section>
-                  <section class="content-card page-card">
-                    <div class="card-heading"><div><p class="eyebrow">BENCH ORDER</p><h3>Substitutes</h3></div></div>
-                    <div class="table-wrap"><table><thead><tr><th>Order</th><th>Player</th><th>Position</th><th>Club</th><th>Score</th><th>Availability</th></tr></thead><tbody id="bench-body"></tbody></table></div><p class="table-note"><strong>NB:</strong> G = Goalkeeper, D = Defender, M = Midfielder, F = Forward.</p>
-                  </section>
-                  <section class="content-card page-card">
-                    <div class="card-heading"><div><p class="eyebrow">TRANSFER IDEAS</p><h3>Affordable one-transfer options</h3></div></div>
-                    <div class="table-wrap"><table><thead><tr><th>Out</th><th>In</th><th>Sell price</th><th>Score gain</th><th>Next fixture</th><th>FDR</th></tr></thead><tbody id="planner-transfer-body"></tbody></table></div>
-                  </section>
-                  <section class="content-card page-card">
-                    <div class="card-heading"><div><p class="eyebrow">TEAM DIFFERENTIALS</p><h3>Recommended differentials for your squad</h3><p class="muted">Lower-owned alternatives that are affordable, available and score better than the player they could replace.</p></div></div>
-                    <div class="table-wrap"><table><thead><tr><th>Replace</th><th>Differential</th><th>Ownership</th><th>Price</th><th>Score edge</th><th>Next fixture</th></tr></thead><tbody id="planner-differentials-body"></tbody></table></div>
-                  </section>
-                  <details class="content-card evidence-card">
-                    <summary>Evidence coverage and limitations</summary>
-                    <div id="evidence-coverage" class="coverage-grid"></div>
-                  </details>
-                </section>
+                ${pageMarkup.planner}
 
-                <section id="page-view-players" class="page-view" hidden>
-                  <section class="content-card">
-                    <form id="players-search-form" class="filter-form">
-                      <label>Search<input id="player-search" type="search" placeholder="Player or club" /></label>
-                      <label>Position<select id="player-position"><option value="">All positions</option><option value="goalkeeper">Goalkeeper</option><option value="defender">Defender</option><option value="midfielder">Midfielder</option><option value="forward">Forward</option></select></label>
-                      <label>Club<select id="player-team"><option value="">All clubs</option></select></label>
-                      <label>Availability<select id="player-availability"><option value="all">Any status</option><option value="available">Available</option><option value="doubtful">Doubtful</option><option value="unavailable">Unavailable</option></select></label>
-                      <label>Sort by<select id="player-sort"><option value="points">Total points</option><option value="form">Form</option><option value="price">Price</option><option value="ownership">Ownership</option><option value="minutes">Minutes</option></select></label>
-                      <button class="button button-primary" type="submit">Search players</button>
-                    </form>
-                  </section>
-                  <section class="content-card page-card">
-                    <div class="card-heading"><div><p class="eyebrow">PLAYER POOL</p><h3 id="player-results-title">All FPL players</h3></div><span id="player-page-label" class="muted small"></span></div>
-                    <div class="table-wrap"><table><thead><tr><th><button class="sort-heading" data-player-sort-field="name" type="button">Player</button></th><th><button class="sort-heading" data-player-sort-field="team" type="button">Club</button></th><th><button class="sort-heading" data-player-sort-field="position" type="button">Position</button></th><th><button class="sort-heading" data-player-sort-field="price" type="button">Price</button></th><th><button class="sort-heading" data-player-sort-field="points" type="button">Points</button></th><th><button class="sort-heading" data-player-sort-field="form" type="button">Form</button></th><th><button class="sort-heading" data-player-sort-field="minutes" type="button">Minutes</button></th><th><button class="sort-heading" data-player-sort-field="bonus" type="button">Bonus</button></th><th><button class="sort-heading" data-player-sort-field="ownership" type="button">Selected</button></th><th>Watchlist</th></tr></thead><tbody id="players-body"></tbody></table></div><p class="table-note"><strong>NB:</strong> G = Goalkeeper, D = Defender, M = Midfielder, F = Forward.</p>
-                    <div class="pagination"><button id="players-prev" class="button button-quiet" type="button">Previous</button><button id="players-next" class="button button-quiet" type="button">Next</button></div>
-                  </section>
-                </section>
+                ${pageMarkup.players}
 
-                <section id="page-view-transfer-lab" class="page-view" hidden>
-                  <section class="content-card">
-                    <div class="card-heading"><div><p class="eyebrow">SAFE TRANSFER TESTING</p><h3>Build your transfer on the pitch</h3></div></div>
-                    <p class="muted">Click a player on your squad pitch, choose a same-position replacement, and compare the move before opening FPL.</p>
-                    <div class="transfer-lab-layout">
-                      <div id="transfer-pitch" class="transfer-pitch" aria-label="Your FPL squad pitch"></div>
-                      <aside class="transfer-lab-controls">
-                        <p class="eyebrow">SELECTED PLAYER</p>
-                        <h3 id="transfer-lab-selected">Choose a player</h3>
-                        <p id="transfer-lab-selected-meta" class="muted">Click any squad player to start.</p>
-                        <form id="transfer-lab-form" class="form-stack">
-                          <label for="transfer-lab-in">Replace with</label>
-                          <select id="transfer-lab-in" required disabled><option value="">Choose a same-position player</option></select>
-                          <label for="transfer-lab-bank">Bank (£m)</label>
-                          <input id="transfer-lab-bank" type="number" min="0" max="30" step="0.1" placeholder="Loading live bank" readonly />
-                          <label for="transfer-lab-chip">Chip</label>
-                          <select id="transfer-lab-chip"><option value="none">No chip</option><option value="wildcard">Wildcard</option><option value="free_hit">Free Hit</option><option value="bench_boost">Bench Boost</option><option value="triple_captain">Triple Captain</option></select>
-                          <button class="button button-primary" type="submit">Test transfer</button>
-                        </form>
-                        <button id="transfer-lab-export" class="button button-quiet" type="button">Export transfer plan</button>
-                        <div id="transfer-lab-result" class="transfer-result" role="status" aria-live="polite"></div>
-                      </aside>
-                    </div>
-                  </section>
-                </section>
+                ${pageMarkup.transferLab}
 
-                <section id="page-view-fixtures" class="page-view" hidden>
-                  <section class="content-card">
-                    <div class="card-heading"><div><p class="eyebrow">TARGET GAMEWEEK</p><h3 id="fixture-title">Upcoming fixtures</h3></div></div>
-                    <div class="table-wrap"><table><thead><tr><th>Home</th><th>FDR</th><th>Away</th><th>FDR</th><th>Kick-off</th><th>Status</th></tr></thead><tbody id="fixtures-body"></tbody></table></div>
-                  </section>
-                  <section class="content-card page-card">
-                    <div class="card-heading"><div><p class="eyebrow">SQUAD FIXTURES</p><h3>Upcoming run for your clubs</h3></div></div>
-                    <div class="table-wrap"><table><thead><tr><th>Club</th><th>GW</th><th>Opponent</th><th>Venue</th><th>FDR</th></tr></thead><tbody id="squad-fixtures-body"></tbody></table></div>
-                  </section>
-                  <section class="content-card page-card">
-                    <div class="card-heading"><div><p class="eyebrow">FIXTURE COVERAGE</p><h3>Squad clubs, next gameweeks</h3></div></div>
-                    <div class="table-wrap"><table><thead><tr><th>GW</th><th>Club</th><th>Fixtures</th></tr></thead><tbody id="chip-fixtures-body"></tbody></table></div>
-                  </section>
-                </section>
+                ${pageMarkup.fixtures}
 
-                <section id="page-view-rank" class="page-view" hidden>
-                  <div class="stat-grid">
-                    <article class="stat-card"><span class="stat-label">Overall rank</span><strong id="rank-page-rank">—</strong><span class="stat-footnote">Official FPL rank</span></article>
-                    <article class="stat-card"><span class="stat-label">Overall points</span><strong id="rank-page-points">—</strong><span class="stat-footnote">Season total</span></article>
-                    <article class="stat-card"><span class="stat-label">Saved captain</span><strong id="saved-captain">—</strong><span id="saved-captain-note" class="stat-footnote"></span></article>
-                    <article class="stat-card"><span class="stat-label">Active chip</span><strong id="active-chip">—</strong><span class="stat-footnote">Current squad snapshot</span></article>
-                  </div>
-                  <section class="content-card page-card">
-                    <div class="card-heading"><div><p class="eyebrow">CHIP HISTORY</p><h3>Used chips</h3></div></div>
-                    <ul id="used-chips" class="insight-list insight-list-plain"></ul>
-                  </section>
-<section class="content-card page-card"><div class="card-heading"><div><p class="eyebrow">CHIP PLANNING</p><h3>When to use your remaining chips</h3></div></div><div id="chip-strategy-advice" class="chip-strategy-advice"><p class="muted">Evaluating chip opportunities…</p></div></section>
-                  
-                  <section class="content-card page-card">
-                    <div class="card-heading"><div><p class="eyebrow">LOW OWNERSHIP</p><h3>Differentials in your saved squad</h3></div></div>
-                    <div class="table-wrap"><table><thead><tr><th>Player</th><th>Club</th><th>Selected</th><th>Score</th><th>Availability</th></tr></thead><tbody id="differentials-body"></tbody></table></div>
-                  </section>
-                </section>
+                ${pageMarkup.rank}
 
-                <section id="page-view-injuries" class="page-view" hidden>
-                  <section class="content-card">
-                    <div class="card-heading"><div><p class="eyebrow">YOUR SQUAD</p><h3>Injury watch</h3></div></div>
-                    <p class="muted">Only players in your linked FPL squad appear here.</p>
-                    <div class="table-wrap"><table><thead><tr><th>Player</th><th>Position</th><th>Club</th><th>Status</th><th>Chance</th><th>News</th></tr></thead><tbody id="injuries-body"></tbody></table></div><p class="table-note"><strong>NB:</strong> G = Goalkeeper, D = Defender, M = Midfielder, F = Forward.</p>
-                  </section>
-                  <section class="content-card">
-                    <div class="card-heading"><div><p class="eyebrow">YOUR SQUAD</p><h3>Yellow card watch</h3></div></div>
-                    <p class="muted">Disciplinary totals for your players, taken from the latest synced FPL feed.</p>
-                    <div class="table-wrap"><table><thead><tr><th>Player</th><th>Position</th><th>Club</th><th>Yellow cards</th><th>Red cards</th><th>Status</th></tr></thead><tbody id="cards-body"></tbody></table></div><p class="table-note"><strong>NB:</strong> G = Goalkeeper, D = Defender, M = Midfielder, F = Forward.</p>
-                    <p class="table-note"><strong>NB:</strong> FPL status letters mean <strong>A</strong> available, <strong>D</strong> doubtful, <strong>U</strong> unavailable, and <strong>S</strong> suspended.</p>
-                  </section>
-                  <section class="content-card">
-                    <div class="card-heading"><div><p class="eyebrow">LEAGUE CONTEXT</p><h3>Other flagged players</h3></div></div>
-                    <div class="table-wrap"><table><thead><tr><th>Player</th><th>Club</th><th>Status</th><th>Chance</th><th>News</th></tr></thead><tbody id="league-injuries-body"></tbody></table></div>
-                    <div class="pagination"><button id="league-injuries-prev" class="button button-quiet" type="button">Previous</button><span id="league-injuries-page-label" class="muted small"></span><button id="league-injuries-next" class="button button-quiet" type="button">Next</button></div>
-                    <p class="table-note"><strong>NB:</strong> <strong>A</strong> available, <strong>D</strong> doubtful, <strong>U</strong> unavailable, <strong>S</strong> suspended. Players without a current FPL club are excluded.</p>
-                  </section>
-                </section>
+                ${pageMarkup.injuries}
 
-                <section id="page-view-set-pieces" class="page-view" hidden>
-                  <section class="content-card">
-                    <div class="card-heading"><div><p class="eyebrow">OFFICIAL FEED ORDERING</p><h3>Set-piece takers in your squad</h3></div></div>
-                    <p class="muted">Ordering fields indicate published responsibility; they do not guarantee who takes the next set piece.</p>
-                    <div class="table-wrap"><table><thead><tr><th><button class="sort-heading" data-set-piece-sort="player" type="button">Player</button></th><th><button class="sort-heading" data-set-piece-sort="club" type="button">Club</button></th><th><button class="sort-heading" data-set-piece-sort="penalties" type="button">Penalties</button></th><th><button class="sort-heading" data-set-piece-sort="corners" type="button">Corners / indirect</button></th><th><button class="sort-heading" data-set-piece-sort="direct" type="button">Direct free kicks</button></th></tr></thead><tbody id="set-pieces-body"></tbody></table></div>
-                    <div class="pagination"><button id="set-pieces-prev" class="button button-quiet" type="button">Previous</button><span id="set-pieces-page-label" class="muted small"></span><button id="set-pieces-next" class="button button-quiet" type="button">Next</button></div>
-                  </section>
-                </section>
+                ${pageMarkup.setPieces}
 
-                <section id="page-view-form" class="page-view" hidden>
-                  <section class="content-card">
-                    <form id="form-search-form" class="filter-form">
-                      <label>Find a player<input id="form-player-search" type="search" placeholder="Player or club" required /></label>
-                      <button class="button button-primary" type="submit">Search</button>
-                    </form>
-                    <div id="form-player-results" class="form-player-results"></div>
-                  </section>
-                  <section id="player-form-card" class="content-card page-card" hidden>
-                    <div class="card-heading"><div><p class="eyebrow">RECENT MATCHES</p><h3 id="form-player-title">Player form</h3></div></div>
-                    <div class="table-wrap"><table><thead><tr><th>GW</th><th>Opponent</th><th>Venue</th><th>Minutes</th><th>Points</th><th>Goals</th><th>Assists</th><th>Bonus</th></tr></thead><tbody id="form-history-body"></tbody></table></div>
-                  </section>
-                </section>
+                ${pageMarkup.form}
 
                 
-<section id="page-view-performance" class="page-view" hidden>
-<section class="content-card page-card"><div class="card-heading"><div><p class="eyebrow">AUTOMATIC MANAGER REVIEW</p><h3>What your actual FPL team did</h3></div><span id="manager-review-status" class="muted small">Waiting for completed gameweeks</span></div><p class="muted">Cortex reads your official FPL picks after every fixture in a gameweek has finished. It reviews captain choices, bench points and transfer costs automatically.</p><div id="manager-review-content" class="manager-review-content"><p class="muted">Loading completed-gameweek analysis…</p></div></section>
-                  <section class="content-card fpl-trend-widget">
-                    <div class="card-heading"><div><p class="eyebrow">SEASON PERFORMANCE</p><h3>FPL trend</h3></div></div>
-                    <div id="fpl-trend-panel" class="fpl-trend-panel" aria-live="polite">
-                      <div id="fpl-trend-loading" class="fpl-trend-loading">Loading your FPL history…</div>
-                      <div id="fpl-trend-error" class="fpl-trend-error" role="alert" hidden></div>
-                      <div id="fpl-trend-content" hidden>
-                        <div id="fpl-trend-chart" class="fpl-trend-chart-wrap"></div>
-                      </div>
-                    </div>
-                  </section>
-<section class="content-card data-confidence-card">
-                    <div class="card-heading"><div><p class="eyebrow">DATA CONFIDENCE</p><h3>Source freshness</h3></div><span class="muted small">Updated from FPL data</span></div>
-                    <div class="confidence-grid">
-                      <div><span>Manager sync</span><strong id="confidence-sync-status" class="confidence-status">—</strong><small id="confidence-sync-time">—</small></div>
-                      <div><span>Squad snapshot</span><strong id="confidence-snapshot-status" class="confidence-status">—</strong><small id="confidence-snapshot-time">—</small></div>
-                      <div><span>Injury monitor</span><strong id="confidence-monitor-status" class="confidence-status">—</strong><small id="confidence-monitor-time">—</small></div>
-                    </div>
-                    <p id="confidence-note" class="table-note"></p>
-                  </section>
+${pageMarkup.performance}
 
-                <section class="content-card page-card">
-                    <div class="card-heading"><div><p class="eyebrow">RECENT RETURNS</p><h3>Gameweek points</h3></div><span id="performance-sample-note" class="muted small"></span></div>
-                    <div id="performance-chart" class="performance-chart" aria-label="Points by gameweek"></div>
-                  </section>
-                  
-                  <div class="stat-grid">
-                    <article class="stat-card"><span class="stat-label">Gameweeks reviewed</span><strong id="performance-weeks">—</strong><span class="stat-footnote">Latest available records</span></article>
-                    <article class="stat-card"><span class="stat-label">Average points</span><strong id="performance-average">—</strong><span class="stat-footnote">Per recorded gameweek</span></article>
-                    <article class="stat-card"><span class="stat-label">Bench points</span><strong id="performance-bench">—</strong><span class="stat-footnote">Points left on bench</span></article>
-                    <article class="stat-card"><span class="stat-label">Transfer hit cost</span><strong id="performance-hits">—</strong><span class="stat-footnote">Points deducted</span></article>
-                  </div>
-                  <section class="content-card page-card">
-                    <div class="card-heading"><div><p class="eyebrow">GAMEWEEK BREAKDOWN</p><h3>Results and rank movement</h3></div></div>
-                    <div class="table-wrap"><table><thead><tr><th>GW</th><th>Points</th><th>Bench</th><th>Transfers</th><th>Hit</th><th>Overall rank</th><th>Rank change*</th></tr></thead><tbody id="performance-body"></tbody></table></div>
-                    <p id="performance-rank-change" class="table-note"></p>
-                    <p class="table-note">*Positive rank change means your numerical overall rank improved. Bench points are shown for context and are not automatically points you would have earned by changing the XI.</p>
-                  </section>
-<section class="content-card page-card">
-                    <div class="card-heading"><div><p class="eyebrow">OFFICIAL FPL ACTIVITY</p><h3>Actual transfers made</h3></div></div>
-                    <p class="muted">Transfers are read from the official FPL transfer history synced into Cortex. This lets you compare recommendations with what you actually did.</p>
-                    <div class="table-wrap"><table><thead><tr><th>GW</th><th>Date</th><th>Player out</th><th>Player in</th><th>Sell value</th><th>Purchase price</th></tr></thead><tbody id="actual-transfers-body"></tbody></table></div><div class="pagination"><button id="actual-transfers-prev" class="button button-quiet" type="button" disabled>Previous</button><span id="actual-transfers-page-label" class="muted small">Page 1 of 1</span><button id="actual-transfers-next" class="button button-quiet" type="button" disabled>Next</button></div>
-                  </section>
-</section>
-
-                <section id="page-view-watchlist" class="page-view" hidden>
-                  <section class="content-card">
-                    <div class="card-heading"><div><p class="eyebrow">CORTEX RECOMMENDATIONS</p><h3>Players to monitor</h3></div><span id="recommended-watchlist-count" class="muted small">—</span></div>
-                    <p class="muted">Generated from the same squad-specific transfer shortlist as the Gameweek Planner, plus promising differential options. These are monitoring candidates, not automatic transfer instructions.</p>
-                    <button id="watchlist-refresh" class="button button-primary" type="button">Refresh recommendations</button>
-                    <div class="table-wrap"><table><thead><tr><th>Player</th><th>Club</th><th>Why listed</th><th>Could replace</th><th>Price</th><th>Score gain</th><th>Priority</th><th>Reason</th></tr></thead><tbody id="recommended-watchlist-body"></tbody></table></div>
-                  </section>
-                  <section class="content-card page-card">
-                    <div class="card-heading"><div><p class="eyebrow">PERSONAL TRACKING</p><h3>Your pinned players</h3></div><span id="watchlist-count" class="muted small">0 / 15 players</span></div>
-                    <p class="muted">Optional players you manually pin from All Players. Cortex recommendations appear above whether or not you pin them.</p>
-                    <div class="table-wrap"><table><thead><tr><th>Player</th><th>Club</th><th>Position</th><th>Price</th><th>Form</th><th>Status</th><th>Chance</th><th></th></tr></thead><tbody id="watchlist-body"></tbody></table></div>
-                  </section>
-                  <section class="content-card page-card">
-                    <div class="card-heading"><div><p class="eyebrow">CHANGE ALERTS</p><h3>Recent pinned-player changes</h3></div></div>
-                    <ul id="watchlist-alerts" class="insight-list insight-list-plain"></ul>
-                    <p class="table-note">Pinned-player alerts are generated when you refresh the watchlist. They are not push notifications.</p>
-                  </section>
-                </section>
+                ${pageMarkup.watchlist}
 
                 
                   
