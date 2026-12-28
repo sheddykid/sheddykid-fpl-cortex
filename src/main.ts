@@ -2543,7 +2543,7 @@ function startApp(root: HTMLDivElement) {
      if (advice) {
        advice.replaceChildren();
        const currentGw = currentTeam?.current_gameweek ?? 19;
-       const used = new Set(plan.chips.used_chips.map(chip => chip.chip.toLowerCase().replaceAll("_","").replaceAll(" ","")));
+       const used = new Set(plan.chips.used_chips.filter(chip => currentGw >= 20 ? chip.gameweek >= 20 : chip.gameweek <= 19).map(chip => chip.chip.toLowerCase().replaceAll("_","").replaceAll(" ","")));
        const chipKeys = [["wildcard","Wildcard"],["freehit","Free Hit"],["bboost","Bench Boost"],["3xc","Triple Captain"]] as const;
        const remaining = chipKeys.filter(([key]) => !used.has(key));
        const doubles = plan.chips.upcoming_fixture_counts.filter(gw => gw.fixtures.some(item => item.fixture_count > 1));
