@@ -46,7 +46,12 @@ const squadBasisNote = (target: number, source: number) => source === target
   : `GW${target} picks are not available yet; using the latest FPL squad from GW${source}. `;
 async function base() { return get<Bootstrap>("bootstrap-static/"); }
 function nextGameweek(b: Bootstrap): number | undefined {
-  return b.events.find(event => event.is_next)?.id
+  const now = Date.now();
+  const nextDeadline = b.events
+    .filter(event => event.deadline_time && new Date(event.deadline_time).getTime() > now)
+    .sort((left, right) => new Date(left.deadline_time).getTime() - new Date(right.deadline_time).getTime())[0];
+  return nextDeadline?.id
+    ?? b.events.find(event => event.is_next)?.id
     ?? b.events.find(event => event.is_current)?.id
     ?? b.events.find(event => !event.finished)?.id;
 }
