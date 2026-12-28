@@ -1216,7 +1216,16 @@ ${pageMarkup.performance}
       else openNavigation();
     });
     backdrop?.addEventListener("click", closeNavigation);
-    document.querySelectorAll<HTMLAnchorElement>("[data-page-link]").forEach(link => link.addEventListener("click", closeNavigation));
+    document.querySelectorAll<HTMLAnchorElement>("[data-page-link]").forEach(link => link.addEventListener("click", event => {
+      closeNavigation();
+      const requested = link.dataset.pageLink;
+      if (!requested || !pageNavigation.some(page => page.id === requested)) return;
+      event.preventDefault();
+      activePage = requested as PageId;
+      const nextHash = `#/${requested}`;
+      if (location.hash !== nextHash) location.hash = nextHash;
+      else void showPage(activePage);
+    }));
     document.addEventListener("keydown", event => {
       if (event.key === "Escape") closeNavigation();
     });
