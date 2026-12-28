@@ -736,7 +736,8 @@ async function execute(name:string,a:any,userId?:string) {
             ownership_pct: num(target.player.selected_by_percent)
           }];
         }).sort((left: any, right: any) =>
-          (left.urgency === "urgent" ? -1 : right.urgency === "urgent" ? 1 : right.score_gain - left.score_gain)
+          Number(right.urgency === "urgent") - Number(left.urgency === "urgent")
+          || right.score_gain - left.score_gain
         ).filter((recommendation: any, index: number, recommendations: any[]) =>
           recommendations.findIndex(candidate => candidate.incoming.id === recommendation.incoming.id) === index
         ).slice(0, 5)
