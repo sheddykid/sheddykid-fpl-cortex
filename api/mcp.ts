@@ -545,23 +545,21 @@ async function execute(name:string,a:any,userId?:string) {
         ? samePositionSquad.find(p=>p.id===requestedCompareId) ?? weakest
         : weakest;
       const history=(summary.history ?? []); const recent=history.slice(-5); const previous=history.slice(-10,-5);
-      const defconFields=["defensive_contribution","defensive_contributions","defcon","defensive_contribution_points"];
-      const hasDefconFeed=history.some((row:any)=>defconFields.some(key=>row[key]!==undefined&&row[key]!==null));
-      let defconMatches:number|null=hasDefconFeed
-        ? history.filter((row:any)=>defconFields.some(key=>Number(row[key]??0)>0)).length
-        : null;
-      if(defconMatches===null){
+      // Count appearances that reached the official defensive-contribution threshold:
+      // defenders: 10 contributions; midfielders: 12 contributions.
+      // Each match is calculated from clearances/blocks/interceptions + recoveries + tackles.
+      const defconThreshold=target.element_type===2?10:target.element_type===3?12:null;
+      let defconMatches:number|null=null;
+      if(defconThreshold!==null){
         const playedRounds=history.filter((row:any)=>num(row.minutes)>0&&Number.isSafeInteger(Number(row.round)))
-          .slice(-10).map((row:any)=>Number(row.round));
+          .map((row:any)=>Number(row.round));
         if(playedRounds.length){
           const appearances=await Promise.all(playedRounds.map(async(round:number)=>{
             try{
               const live=await get<any>(`event/${round}/live/`);
               const stats=live.elements?.find((item:any)=>Number(item.id)===target.id)?.stats??{};
-              const explicit=stats.defensive_contribution?.value??stats.defensive_contribution;
-              if(explicit!==undefined&&explicit!==null)return Number(explicit)>0;
               const contributions=num(stats.clearances_blocks_interceptions)+num(stats.recoveries)+num(stats.tackles);
-              return contributions>=(target.element_type===2?10:12);
+              return contributions>=defconThreshold;
             }catch{return null;}
           }));
           const known=appearances.filter((value:boolean|null):value is boolean=>value!==null);
@@ -579,7 +577,7 @@ async function execute(name:string,a:any,userId?:string) {
       return { player:playerCard(target,b), rating:owned?null:Math.round(targetScore*10)/10, rating_out_of:10, already_in_squad:owned,
         comparison:{position:pos(target.element_type),peer_pool_size:peers.length,squad_position_count:samePositionSquad.length,weakest_current_player:incumbent?playerCard(incumbent,b):null,weakest_current_player_score:currentScore===null?null:Math.round(currentScore*10)/10,selected_player_id:incumbent?.id??null,score_difference:scoreDifference===null?null:Math.round(scoreDifference*100)/100,verdict},
         metric_breakdown:metrics.map(m=>({metric:m[0],percentile:Math.round(pct(target,m[0],m[2])),weight:m[1]})),similar_players:similar,
-        injury_return_signal:{returned_from_injury:returned,recent_minutes:recentMinutes,previous_five_minutes:previousMinutes,availability_probability:availabilityProbability(target)},defcon_matches:defconMatches,
+        injury_return_signal:{returned_from_injury:returned,recent_minutes:recentMinutes,previous_five_minutes:previousMinutes,availability_probability:availabilityProbability(target)},defcon_matches:defconMatches,defcon_threshold:defconThreshold,
         gameweek:squad.event,squad_gameweek:squad.squadGameweek,methodology:"Weighted same-position percentile composite using 25 official FPL season, underlying, defensive, discipline and availability indicators. This is a relative scouting score, not a points forecast." };
     }
     case "get_player_analysis": {
