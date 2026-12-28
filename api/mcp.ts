@@ -297,7 +297,7 @@ async function saveTransferDecisionRun(userId: string, teamId: number, gameweek:
   const run = await checked<any>(db.from("decision_runs").insert({
     manager_season_id: managerSeason.id,
     gameweek,
-    decision_type: "transfer_plan",
+    decision_type: "transfer",
     inputs: { team_id: teamId, ...context },
     summary: suggestions.length
       ? `FPL Cortex generated ${suggestions.length} transfer recommendation(s) for GW${gameweek}.`
@@ -337,7 +337,7 @@ async function getTransferDecisionHistory(userId: string, teamId: number, limit 
   const [runs, transfers] = await Promise.all([
     checked<any[]>(db.from("decision_runs")
       .select("id,gameweek,generated_at,summary,status,inputs,decisions(id,rank_order,action,recommendation,rationale,confidence,expected_points,accepted,actualised_at,created_at)")
-      .eq("manager_season_id", managerSeason.id).eq("decision_type", "transfer_plan")
+      .eq("manager_season_id", managerSeason.id).eq("decision_type", "transfer")
       .order("generated_at", { ascending: false }).limit(Math.max(1, Math.min(limit, 100)))),
     checked<any[]>(db.from("manager_transfers")
       .select("id,gameweek,player_out_season_id,player_in_season_id,selling_price_tenths,purchase_price_tenths,transfer_time")
