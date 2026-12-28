@@ -1010,7 +1010,7 @@ function startApp(root: HTMLDivElement) {
                   <div class="content-grid">
                     <section class="content-card">
                       <div class="card-heading"><div><p class="eyebrow">LATEST SNAPSHOT</p><h3>Squad</h3></div><span id="snapshot-time" class="muted small"></span></div>
-                      <div class="table-wrap"><table><thead><tr><th>Player</th><th>Club</th><th>Position</th><th>Price</th><th>Role</th></tr></thead><tbody id="squad-body"></tbody></table></div>
+                      <div class="table-wrap"><table><thead><tr><th>Player</th><th>Club</th><th>Position</th><th>Price</th><th>Role</th></tr></thead><tbody id="squad-body"></tbody></table></div><p class="table-note"><strong>NB:</strong> G = Goalkeeper, D = Defender, M = Midfielder, F = Forward.</p>
                     </section>
                     <section class="content-card">
                       <div class="card-heading"><div><p class="eyebrow">FORM GUIDE</p><h3>Recent gameweeks</h3></div></div>
@@ -1053,11 +1053,11 @@ function startApp(root: HTMLDivElement) {
                   </div>
                   <section class="content-card page-card">
                     <div class="card-heading"><div><p class="eyebrow">RECOMMENDED XI</p><h3>Starting lineup</h3></div></div>
-                    <div class="table-wrap"><table><thead><tr><th>Player</th><th>Position</th><th>Club</th><th>Fixture</th><th>FDR</th><th>Score</th><th>Availability</th></tr></thead><tbody id="starting-xi-body"></tbody></table></div>
+                    <div class="table-wrap"><table><thead><tr><th>Player</th><th>Position</th><th>Club</th><th>Fixture</th><th>FDR</th><th>Score</th><th>Availability</th></tr></thead><tbody id="starting-xi-body"></tbody></table></div><p class="table-note"><strong>NB:</strong> G = Goalkeeper, D = Defender, M = Midfielder, F = Forward.</p>
                   </section>
                   <section class="content-card page-card">
                     <div class="card-heading"><div><p class="eyebrow">BENCH ORDER</p><h3>Substitutes</h3></div></div>
-                    <div class="table-wrap"><table><thead><tr><th>Order</th><th>Player</th><th>Position</th><th>Club</th><th>Score</th><th>Availability</th></tr></thead><tbody id="bench-body"></tbody></table></div>
+                    <div class="table-wrap"><table><thead><tr><th>Order</th><th>Player</th><th>Position</th><th>Club</th><th>Score</th><th>Availability</th></tr></thead><tbody id="bench-body"></tbody></table></div><p class="table-note"><strong>NB:</strong> G = Goalkeeper, D = Defender, M = Midfielder, F = Forward.</p>
                   </section>
                   <section class="content-card page-card">
                     <div class="card-heading"><div><p class="eyebrow">TRANSFER IDEAS</p><h3>Affordable one-transfer options</h3></div></div>
@@ -1086,7 +1086,7 @@ function startApp(root: HTMLDivElement) {
                   </section>
                   <section class="content-card page-card">
                     <div class="card-heading"><div><p class="eyebrow">PLAYER POOL</p><h3 id="player-results-title">All FPL players</h3></div><span id="player-page-label" class="muted small"></span></div>
-                    <div class="table-wrap"><table><thead><tr><th><button class="sort-heading" data-player-sort-field="name" type="button">Player</button></th><th><button class="sort-heading" data-player-sort-field="team" type="button">Club</button></th><th><button class="sort-heading" data-player-sort-field="position" type="button">Position</button></th><th><button class="sort-heading" data-player-sort-field="price" type="button">Price</button></th><th><button class="sort-heading" data-player-sort-field="points" type="button">Points</button></th><th><button class="sort-heading" data-player-sort-field="form" type="button">Form</button></th><th><button class="sort-heading" data-player-sort-field="minutes" type="button">Minutes</button></th><th><button class="sort-heading" data-player-sort-field="bonus" type="button">Bonus</button></th><th><button class="sort-heading" data-player-sort-field="ownership" type="button">Selected</button></th></tr></thead><tbody id="players-body"></tbody></table></div>
+                    <div class="table-wrap"><table><thead><tr><th><button class="sort-heading" data-player-sort-field="name" type="button">Player</button></th><th><button class="sort-heading" data-player-sort-field="team" type="button">Club</button></th><th><button class="sort-heading" data-player-sort-field="position" type="button">Position</button></th><th><button class="sort-heading" data-player-sort-field="price" type="button">Price</button></th><th><button class="sort-heading" data-player-sort-field="points" type="button">Points</button></th><th><button class="sort-heading" data-player-sort-field="form" type="button">Form</button></th><th><button class="sort-heading" data-player-sort-field="minutes" type="button">Minutes</button></th><th><button class="sort-heading" data-player-sort-field="bonus" type="button">Bonus</button></th><th><button class="sort-heading" data-player-sort-field="ownership" type="button">Selected</button></th></tr></thead><tbody id="players-body"></tbody></table></div><p class="table-note"><strong>NB:</strong> G = Goalkeeper, D = Defender, M = Midfielder, F = Forward.</p>
                     <div class="pagination"><button id="players-prev" class="button button-quiet" type="button">Previous</button><button id="players-next" class="button button-quiet" type="button">Next</button></div>
                   </section>
                 </section>
@@ -1153,12 +1153,12 @@ function startApp(root: HTMLDivElement) {
                   <section class="content-card">
                     <div class="card-heading"><div><p class="eyebrow">YOUR SQUAD</p><h3>Injury watch</h3></div></div>
                     <p class="muted">Only players in your linked FPL squad appear here.</p>
-                    <div class="table-wrap"><table><thead><tr><th>Player</th><th>Club</th><th>Status</th><th>Chance</th><th>News</th></tr></thead><tbody id="injuries-body"></tbody></table></div>
+                    <div class="table-wrap"><table><thead><tr><th>Player</th><th>Position</th><th>Club</th><th>Status</th><th>Chance</th><th>News</th></tr></thead><tbody id="injuries-body"></tbody></table></div><p class="table-note"><strong>NB:</strong> G = Goalkeeper, D = Defender, M = Midfielder, F = Forward.</p>
                   </section>
                   <section class="content-card">
                     <div class="card-heading"><div><p class="eyebrow">YOUR SQUAD</p><h3>Yellow card watch</h3></div></div>
                     <p class="muted">Disciplinary totals for your players, taken from the latest synced FPL feed.</p>
-                    <div class="table-wrap"><table><thead><tr><th>Player</th><th>Club</th><th>Yellow cards</th><th>Red cards</th><th>Status</th></tr></thead><tbody id="cards-body"></tbody></table></div>
+                    <div class="table-wrap"><table><thead><tr><th>Player</th><th>Position</th><th>Club</th><th>Yellow cards</th><th>Red cards</th><th>Status</th></tr></thead><tbody id="cards-body"></tbody></table></div><p class="table-note"><strong>NB:</strong> G = Goalkeeper, D = Defender, M = Midfielder, F = Forward.</p>
                     <p class="table-note"><strong>NB:</strong> FPL status letters mean <strong>A</strong> available, <strong>D</strong> doubtful, <strong>U</strong> unavailable, and <strong>S</strong> suspended.</p>
                   </section>
                   <section class="content-card">
@@ -1861,8 +1861,8 @@ function startApp(root: HTMLDivElement) {
     body.replaceChildren();
     for (const suggestion of plan.transfers.suggestions) {
       const row = document.createElement("tr");
-      appendCell(row, `${suggestion.outgoing.name} · ${suggestion.outgoing.team}`);
-      appendCell(row, `${suggestion.incoming.name} · ${suggestion.incoming.team}`);
+      appendCell(row, `${suggestion.outgoing.name} (${positionCode(suggestion.outgoing.position)}) · ${suggestion.outgoing.team}`);
+      appendCell(row, `${suggestion.incoming.name} (${positionCode(suggestion.incoming.position)}) · ${suggestion.incoming.team}`);
       appendCell(row, `£${suggestion.selling_price_m.toFixed(1)}m`);
       appendCell(row, `+${suggestion.score_gain.toFixed(1)}`);
       if (bodyId === "transfers-body") appendCell(row, `${Math.round((suggestion.incoming.chance_of_playing_next_round ?? 100))}%`);
@@ -1885,8 +1885,8 @@ function startApp(root: HTMLDivElement) {
     body.replaceChildren();
     for (const recommendation of plan.differential_recommendations) {
       const row = document.createElement("tr");
-      appendCell(row, `${recommendation.outgoing.player.name} · ${recommendation.outgoing.player.team}`);
-      appendCell(row, `${recommendation.incoming.player.name} · ${recommendation.incoming.player.team}`);
+      appendCell(row, `${recommendation.outgoing.player.name} (${positionCode(recommendation.outgoing.player.position)}) · ${recommendation.outgoing.player.team}`);
+      appendCell(row, `${recommendation.incoming.player.name} (${positionCode(recommendation.incoming.player.position)}) · ${recommendation.incoming.player.team}`);
       appendCell(row, `${recommendation.ownership_pct.toFixed(1)}%`);
       appendCell(row, `£${recommendation.price_m.toFixed(1)}m`);
       appendCell(row, `+${recommendation.score_gain.toFixed(1)}`);
@@ -1991,6 +1991,7 @@ function startApp(root: HTMLDivElement) {
     for (const entry of plan.injury_watch) {
       const row = document.createElement("tr");
       appendPlayerCell(row, entry.player.name, entry.player.id);
+      appendCell(row, positionCode(entry.player.position));
       appendCell(row, entry.player.team);
       appendCell(row, entry.status);
       appendCell(row, entry.chance_of_playing_next_round === null
@@ -1999,7 +2000,7 @@ function startApp(root: HTMLDivElement) {
       appendCell(row, entry.news || "No FPL news provided");
       body.append(row);
     }
-    if (!plan.injury_watch.length) appendEmptyRow(body, "No flagged availability or news entries in the linked squad.", 5);
+    if (!plan.injury_watch.length) appendEmptyRow(body, "No flagged availability or news entries in the linked squad.", 6);
   };
 
   const renderOwnWatch = () => {
@@ -2014,13 +2015,14 @@ function startApp(root: HTMLDivElement) {
         if (!player || !player.team) continue;
         const row = document.createElement("tr");
         appendCell(row, player.web_name);
+        appendCell(row, positionLabel(player.element_type));
         appendCell(row, player.team?.short_name ?? "—");
         appendCell(row, player.status);
         appendCell(row, player.chance_of_playing_next_round === null || player.chance_of_playing_next_round === undefined ? "Unknown" : `${player.chance_of_playing_next_round}%`);
         appendCell(row, "See official FPL player news");
         injuries.append(row);
       }
-      if (!flagged.length) appendEmptyRow(injuries, "No injury or availability flags in your linked squad.", 5);
+      if (!flagged.length) appendEmptyRow(injuries, "No injury or availability flags in your linked squad.", 6);
     }
     if (cards instanceof HTMLTableSectionElement) {
       cards.replaceChildren();
@@ -2029,13 +2031,14 @@ function startApp(root: HTMLDivElement) {
         if (!player || !player.team) continue;
         const row = document.createElement("tr");
         appendPlayerCell(row, player.web_name, player.fpl_player_id);
+        appendCell(row, positionLabel(player.element_type));
         appendCell(row, player.team?.short_name ?? "—");
         appendCell(row, String(player.yellow_cards ?? 0));
         appendCell(row, String(player.red_cards ?? 0));
         appendCell(row, player.status);
         cards.append(row);
       }
-      if (!squad.length) appendEmptyRow(cards, "No squad snapshot is available yet.", 5);
+      if (!squad.length) appendEmptyRow(cards, "No squad snapshot is available yet.", 6);
     }
   };
 
