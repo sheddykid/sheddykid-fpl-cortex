@@ -939,6 +939,33 @@ a {
   color: #858982;
 }
 
+/* Compact per-digit rolling counter used by points and rank statistics. */
+.odometer-digit {
+  display: inline-block;
+  height: 1em;
+  overflow: hidden;
+  vertical-align: bottom;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.odometer-track {
+  display: flex;
+  flex-direction: column;
+  transform: translateY(0);
+  transition: transform 560ms cubic-bezier(.2,.75,.25,1);
+  will-change: transform;
+}
+.odometer-track > span {
+  display: block;
+  height: 1em;
+  line-height: 1;
+}
+@media (prefers-reduced-motion: reduce) {
+  .odometer-track {
+    transition: none;
+  }
+}
+
 .transfer-result {
   display: grid;
   gap: 8px;
