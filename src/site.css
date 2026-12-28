@@ -94,6 +94,20 @@ a {
   transform: translateX(-50%);
 }
 
+.topbar-team-name {
+  position: absolute;
+  right: clamp(20px, 5vw, 72px);
+  max-width: min(28%, 320px);
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .brand-mark {
   display: grid;
   width: 34px;
@@ -1405,7 +1419,24 @@ td:first-child {
 @media (max-width: 620px) {
   .topbar {
     min-height: 62px;
-    padding: 0 16px;
+    padding: 0 12px;
+  }
+
+  .topbar-team-name {
+    right: 12px;
+    max-width: 27%;
+    font-size: 9px;
+  }
+
+  .topbar .brand {
+    gap: 7px;
+    font-size: 10px;
+    letter-spacing: 0.11em;
+  }
+
+  .topbar .brand-mark {
+    width: 29px;
+    height: 29px;
   }
 
   .account-email {
