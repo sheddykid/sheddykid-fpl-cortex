@@ -55,8 +55,8 @@ export function applyTransfersToPicks(
     next[outgoingIndex] = {
       ...next[outgoingIndex],
       element: transfer.element_in,
-      purchase_price: transfer.purchase_price ?? next[outgoingIndex].purchase_price,
-      selling_price: transfer.selling_price ?? next[outgoingIndex].selling_price
+      purchase_price: transfer.element_in_cost ?? transfer.purchase_price ?? next[outgoingIndex].purchase_price,
+      selling_price: transfer.element_out_cost ?? transfer.selling_price ?? next[outgoingIndex].selling_price
     };
   }
   return next;
