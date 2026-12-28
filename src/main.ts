@@ -1229,11 +1229,14 @@ ${pageMarkup.performance}
     document.addEventListener("keydown", event => {
       if (event.key === "Escape") closeNavigation();
     });
-    window.onhashchange = () => {
+    const routeFromHash = () => {
       const requested = location.hash.replace(/^#\/?/, "");
-      activePage = pageNavigation.some(page => page.id === requested) ? requested as PageId : "overview";
+      const nextPage = pageNavigation.some(page => page.id === requested) ? requested as PageId : "overview";
+      activePage = nextPage;
       void showPage(activePage);
     };
+    window.onhashchange = routeFromHash;
+    routeFromHash();
     document.getElementById("link-team-form")?.addEventListener("submit", event => {
       event.preventDefault();
       void linkManager();
