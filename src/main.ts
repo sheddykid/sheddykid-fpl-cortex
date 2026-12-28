@@ -330,7 +330,7 @@ const fplTrendSchema = z.object({
 });
 type FplTrendData = z.infer<typeof fplTrendSchema>;
 
-type PageId = "overview" | "planner" | "players" | "transfer-lab" | "fixtures" | "rank" | "injuries" | "set-pieces" | "form";
+type PageId = "overview" | "planner" | "players" | "transfer-lab" | "fixtures" | "rank" | "injuries" | "set-pieces" | "form" | "performance" | "watchlist";
 type LinkedManager = z.infer<typeof linkedManagerSchema>;
 type TeamData = z.infer<typeof teamResponseSchema>;
 type GameweekPlan = z.infer<typeof gameweekPlanSchema>;
@@ -345,7 +345,9 @@ const pageDetails: Record<PageId, { label: string; title: string; subtitle: stri
   rank: { label: "RANK & CHIPS", title: "Plan the season strategy.", subtitle: "Rank context, ownership, chip history and squad fixture coverage." },
   injuries: { label: "AVAILABILITY", title: "Check player availability.", subtitle: "Official FPL availability and news for flagged players across the league." },
   "set-pieces": { label: "SET PIECES", title: "Track set-piece roles.", subtitle: "Published penalty, corner and free-kick ordering signals across the player pool." },
-  form: { label: "PLAYER FORM", title: "Review recent returns.", subtitle: "Search any player and inspect their recent FPL match history." }
+  form: { label: "PLAYER FORM", title: "Review recent returns.", subtitle: "Search any player and inspect their recent FPL match history." },
+  performance: { label: "PERFORMANCE REVIEW", title: "Understand your recent results.", subtitle: "Review points, bench returns, transfer costs and rank movement across your latest completed gameweeks." },
+  watchlist: { label: "WATCHLIST", title: "Keep an eye on players.", subtitle: "Track players outside your squad and spot changes in price, form and availability." }
 };
 
 const pageNavigation: Array<{ id: PageId; label: string; section: string }> = [
@@ -357,7 +359,9 @@ const pageNavigation: Array<{ id: PageId; label: string; section: string }> = [
   { id: "rank", label: "Rank & chips", section: "Analysis" },
   { id: "injuries", label: "Injury watch", section: "Analysis" },
   { id: "set-pieces", label: "Set pieces", section: "Analysis" },
-  { id: "form", label: "Player form", section: "Analysis" }
+  { id: "form", label: "Player form", section: "Analysis" },
+  { id: "performance", label: "Performance review", section: "Analysis" },
+  { id: "watchlist", label: "Watchlist", section: "Squad tools" }
 ];
 
 if (supabaseUrl && supabasePublishableKey && location.pathname === "/oauth/consent") {
@@ -429,6 +433,20 @@ function startApp(root: HTMLDivElement) {
   let managers: LinkedManager[] = [];
   let selectedManagerId: number | null = null;
   let currentTeam: TeamData | null = null;
+  type WatchlistEntry = {
+    player_id: number; name: string; team: string; position: string;
+    price_m: number; form: number; total_points: number; status: string;
+    chance: number | null; added_at: string; checked_at?: string;
+    alerts: Array<{ message: string; created_at: string }>;
+  };
+  const watchlistKey = () => `fpl-cortex-watchlist:${selectedManagerId ?? "none"}`;
+  const readWatchlist = (): WatchlistEntry[] => {
+    try {
+      const parsed = JSON.parse(localStorage.getItem(watchlistKey()) ?? "[]");
+      return Array.isArray(parsed) ? parsed.filter(item => Number.isInteger(item.player_id)).slice(0, 15) : [];
+    } catch { return []; }
+  };
+  const writeWatchlist = (entries: WatchlistEntry[]) => localStorage.setItem(watchlistKey(), JSON.stringify(entries.slice(0, 15)));
   let selectedTransferOutId: number | null = null;
   let transferLabCandidates: PlayerDirectory["players"] = [];
   let transferLabSquad: any[] | null = null;
@@ -1126,6 +1144,15 @@ function startApp(root: HTMLDivElement) {
                     <article class="stat-card"><span class="stat-label">Overall rank</span><strong><span id="stat-rank">—</span><span id="stat-rank-trend" class="rank-trend" aria-hidden="true"></span></strong></article>
                     <article class="stat-card"><span class="stat-label">Team value</span><strong id="stat-value">—</strong><span id="stat-bank" class="stat-footnote">Bank —</span></article>
                   </div>
+                  <section class="content-card data-confidence-card">
+                    <div class="card-heading"><div><p class="eyebrow">DATA CONFIDENCE</p><h3>Source freshness</h3></div><span class="muted small">Updated from FPL data</span></div>
+                    <div class="confidence-grid">
+                      <div><span>Manager sync</span><strong id="confidence-sync-status" class="confidence-status">—</strong><small id="confidence-sync-time">—</small></div>
+                      <div><span>Squad snapshot</span><strong id="confidence-snapshot-status" class="confidence-status">—</strong><small id="confidence-snapshot-time">—</small></div>
+                      <div><span>Injury monitor</span><strong id="confidence-monitor-status" class="confidence-status">—</strong><small id="confidence-monitor-time">—</small></div>
+                    </div>
+                    <p id="confidence-note" class="table-note"></p>
+                  </section>
                   <div class="content-grid">
                     <section class="content-card">
                       <div class="card-heading"><div><p class="eyebrow">LATEST SNAPSHOT</p><h3>Squad</h3></div><span id="snapshot-time" class="muted small"></span></div>
@@ -1205,7 +1232,7 @@ function startApp(root: HTMLDivElement) {
                   </section>
                   <section class="content-card page-card">
                     <div class="card-heading"><div><p class="eyebrow">PLAYER POOL</p><h3 id="player-results-title">All FPL players</h3></div><span id="player-page-label" class="muted small"></span></div>
-                    <div class="table-wrap"><table><thead><tr><th><button class="sort-heading" data-player-sort-field="name" type="button">Player</button></th><th><button class="sort-heading" data-player-sort-field="team" type="button">Club</button></th><th><button class="sort-heading" data-player-sort-field="position" type="button">Position</button></th><th><button class="sort-heading" data-player-sort-field="price" type="button">Price</button></th><th><button class="sort-heading" data-player-sort-field="points" type="button">Points</button></th><th><button class="sort-heading" data-player-sort-field="form" type="button">Form</button></th><th><button class="sort-heading" data-player-sort-field="minutes" type="button">Minutes</button></th><th><button class="sort-heading" data-player-sort-field="bonus" type="button">Bonus</button></th><th><button class="sort-heading" data-player-sort-field="ownership" type="button">Selected</button></th></tr></thead><tbody id="players-body"></tbody></table></div><p class="table-note"><strong>NB:</strong> G = Goalkeeper, D = Defender, M = Midfielder, F = Forward.</p>
+                    <div class="table-wrap"><table><thead><tr><th><button class="sort-heading" data-player-sort-field="name" type="button">Player</button></th><th><button class="sort-heading" data-player-sort-field="team" type="button">Club</button></th><th><button class="sort-heading" data-player-sort-field="position" type="button">Position</button></th><th><button class="sort-heading" data-player-sort-field="price" type="button">Price</button></th><th><button class="sort-heading" data-player-sort-field="points" type="button">Points</button></th><th><button class="sort-heading" data-player-sort-field="form" type="button">Form</button></th><th><button class="sort-heading" data-player-sort-field="minutes" type="button">Minutes</button></th><th><button class="sort-heading" data-player-sort-field="bonus" type="button">Bonus</button></th><th><button class="sort-heading" data-player-sort-field="ownership" type="button">Selected</button></th><th>Watchlist</th></tr></thead><tbody id="players-body"></tbody></table></div><p class="table-note"><strong>NB:</strong> G = Goalkeeper, D = Defender, M = Midfielder, F = Forward.</p>
                     <div class="pagination"><button id="players-prev" class="button button-quiet" type="button">Previous</button><button id="players-next" class="button button-quiet" type="button">Next</button></div>
                   </section>
                 </section>
@@ -1310,6 +1337,39 @@ function startApp(root: HTMLDivElement) {
                     <div class="table-wrap"><table><thead><tr><th>GW</th><th>Opponent</th><th>Venue</th><th>Minutes</th><th>Points</th><th>Goals</th><th>Assists</th><th>Bonus</th></tr></thead><tbody id="form-history-body"></tbody></table></div>
                   </section>
                 </section>
+
+                <section id="page-view-performance" class="page-view" hidden>
+                  <div class="stat-grid">
+                    <article class="stat-card"><span class="stat-label">Gameweeks reviewed</span><strong id="performance-weeks">—</strong><span class="stat-footnote">Latest available records</span></article>
+                    <article class="stat-card"><span class="stat-label">Average points</span><strong id="performance-average">—</strong><span class="stat-footnote">Per recorded gameweek</span></article>
+                    <article class="stat-card"><span class="stat-label">Bench points</span><strong id="performance-bench">—</strong><span class="stat-footnote">Points left on bench</span></article>
+                    <article class="stat-card"><span class="stat-label">Transfer hit cost</span><strong id="performance-hits">—</strong><span class="stat-footnote">Points deducted</span></article>
+                  </div>
+                  <section class="content-card page-card">
+                    <div class="card-heading"><div><p class="eyebrow">RECENT RETURNS</p><h3>Gameweek points</h3></div><span id="performance-sample-note" class="muted small"></span></div>
+                    <div id="performance-chart" class="performance-chart" aria-label="Points by gameweek"></div>
+                  </section>
+                  <section class="content-card page-card">
+                    <div class="card-heading"><div><p class="eyebrow">GAMEWEEK BREAKDOWN</p><h3>Results and rank movement</h3></div></div>
+                    <div class="table-wrap"><table><thead><tr><th>GW</th><th>Points</th><th>Bench</th><th>Transfers</th><th>Hit</th><th>Overall rank</th><th>Rank change*</th></tr></thead><tbody id="performance-body"></tbody></table></div>
+                    <p id="performance-rank-change" class="table-note"></p>
+                    <p class="table-note">*Positive rank change means your numerical overall rank improved. Bench points are shown for context and are not automatically points you would have earned by changing the XI.</p>
+                  </section>
+                </section>
+
+                <section id="page-view-watchlist" class="page-view" hidden>
+                  <section class="content-card">
+                    <div class="card-heading"><div><p class="eyebrow">PLAYER TRACKING</p><h3>Your watchlist</h3></div><span id="watchlist-count" class="muted small">0 / 15 players</span></div>
+                    <p class="muted">Add players from All Players. Your watchlist is saved in this browser on this device.</p>
+                    <button id="watchlist-refresh" class="button button-primary" type="button">Refresh watchlist</button>
+                    <div class="table-wrap"><table><thead><tr><th>Player</th><th>Club</th><th>Position</th><th>Price</th><th>Form</th><th>Status</th><th>Chance</th><th></th></tr></thead><tbody id="watchlist-body"></tbody></table></div>
+                  </section>
+                  <section class="content-card page-card">
+                    <div class="card-heading"><div><p class="eyebrow">CHANGE ALERTS</p><h3>Recent watchlist changes</h3></div></div>
+                    <ul id="watchlist-alerts" class="insight-list insight-list-plain"></ul>
+                    <p class="table-note">Alerts are generated when you refresh this page and compare the latest FPL data with the previous saved snapshot. They are not push notifications.</p>
+                  </section>
+                </section>
               </div>
               <p id="last-sync" class="last-sync"></p>
             </section>
@@ -1390,6 +1450,15 @@ function startApp(root: HTMLDivElement) {
       event.preventDefault();
       void linkManager();
     });
+    document.getElementById("players-body")?.addEventListener("click", event => {
+      const target = event.target;
+      if (!(target instanceof HTMLButtonElement) || !target.dataset.watchPlayerId) return;
+      const playerId = Number(target.dataset.watchPlayerId);
+      const cached = (window as any).__fplDirectoryPlayers as PlayerDirectory["players"] | undefined;
+      const player = cached?.find(item => item.player_id === playerId);
+      if (player) toggleWatchlistPlayer(player);
+    });
+    document.getElementById("watchlist-refresh")?.addEventListener("click", () => { void loadWatchlist(); });
     document.getElementById("players-search-form")?.addEventListener("submit", event => {
       event.preventDefault();
       const sort = document.getElementById("player-sort");
@@ -1670,6 +1739,82 @@ function startApp(root: HTMLDivElement) {
     notice.className = `notice ${kind === "info" ? "notice-info" : kind === "success" ? "notice-success" : "notice-error"} page-status-quiet`;
   };
 
+  const renderPerformanceReview = () => {
+    const weeks = [...(currentTeam?.recent_gameweeks ?? [])].sort((a, b) => a.gameweek - b.gameweek);
+    const body = document.getElementById("performance-body");
+    if (!(body instanceof HTMLTableSectionElement)) return;
+    body.replaceChildren();
+    const points = weeks.reduce((sum, item) => sum + item.points, 0);
+    const bench = weeks.reduce((sum, item) => sum + (item.points_on_bench ?? 0), 0);
+    const hits = weeks.reduce((sum, item) => sum + (item.transfer_cost ?? 0), 0);
+    const average = weeks.length ? points / weeks.length : 0;
+    const firstRank = weeks.find(item => item.overall_rank !== null && item.overall_rank !== undefined)?.overall_rank;
+    const lastRank = [...weeks].reverse().find(item => item.overall_rank !== null && item.overall_rank !== undefined)?.overall_rank;
+    setText("performance-weeks", String(weeks.length));
+    setText("performance-average", weeks.length ? average.toFixed(1) : "—");
+    setText("performance-bench", String(bench));
+    setText("performance-hits", String(hits));
+    const rankChange = firstRank && lastRank ? firstRank - lastRank : null;
+    setText("performance-rank-change", rankChange === null ? "—" : `${Math.abs(rankChange).toLocaleString()} ${rankChange > 0 ? "places gained" : rankChange < 0 ? "places lost" : "no change"}`);
+    const chart = document.getElementById("performance-chart");
+    if (chart) {
+      chart.replaceChildren();
+      const max = Math.max(1, ...weeks.map(item => item.points));
+      for (const item of weeks) {
+        const column = document.createElement("div");
+        column.className = "performance-bar-column";
+        const value = document.createElement("strong");
+        value.textContent = String(item.points);
+        const bar = document.createElement("span");
+        bar.className = "performance-bar";
+        bar.style.height = `${Math.max(5, item.points / max * 100)}%`;
+        const label = document.createElement("small");
+        label.textContent = `GW${item.gameweek}`;
+        column.append(value, bar, label);
+        chart.append(column);
+      }
+    }
+    let previousRank: number | null = null;
+    for (const item of weeks) {
+      const row = document.createElement("tr");
+      appendCell(row, `GW ${item.gameweek}`);
+      appendCell(row, String(item.points));
+      appendCell(row, String(item.points_on_bench ?? "—"));
+      appendCell(row, String(item.transfers_made ?? 0));
+      appendCell(row, item.transfer_cost ? `-${item.transfer_cost}` : "0");
+      appendCell(row, item.overall_rank?.toLocaleString() ?? "—");
+      const movement = previousRank && item.overall_rank ? previousRank - item.overall_rank : null;
+      appendCell(row, movement === null ? "—" : `${movement > 0 ? "+" : ""}${movement.toLocaleString()}`);
+      if (item.overall_rank) previousRank = item.overall_rank;
+      body.append(row);
+    }
+    if (!weeks.length) appendEmptyRow(body, "No gameweek history is available yet.", 7);
+    setText("performance-sample-note", `Based on ${weeks.length} most recent gameweek records returned by FPL Cortex; this is not necessarily the full season.`);
+  };
+
+  const freshnessLabel = (value: string | null | undefined) => {
+    if (!value) return { label: "Unavailable", detail: "No timestamp received", state: "unknown" };
+    const ageMinutes = Math.max(0, (Date.now() - new Date(value).getTime()) / 60_000);
+    if (!Number.isFinite(ageMinutes)) return { label: "Unavailable", detail: "Timestamp could not be read", state: "unknown" };
+    const age = ageMinutes < 60 ? `${Math.round(ageMinutes)} min ago` : `${(ageMinutes / 60).toFixed(1)} hr ago`;
+    return ageMinutes <= 30 ? { label: "Fresh", detail: age, state: "fresh" }
+      : ageMinutes <= 360 ? { label: "Aging", detail: age, state: "aging" }
+      : { label: "Stale", detail: age, state: "stale" };
+  };
+
+  const renderDataConfidence = (team: TeamData) => {
+    const sync = freshnessLabel(team.last_synced_at);
+    const snapshot = freshnessLabel(team.latest_snapshot?.captured_at);
+    const monitor = freshnessLabel(latestInjuryReport?.monitor_checked_at);
+    for (const [key, value] of [["sync", sync], ["snapshot", snapshot], ["monitor", monitor]] as const) {
+      setText(`confidence-${key}-status`, value.label);
+      setText(`confidence-${key}-time`, value.detail);
+      const status = document.getElementById(`confidence-${key}-status`);
+      if (status) status.className = `confidence-status confidence-${value.state}`;
+    }
+    setText("confidence-note", "Freshness describes when FPL Cortex last received each dataset. It does not guarantee that FPL has published every press-conference update or that live gameweek points are final.");
+  };
+
   const showPage = async (page: PageId) => {
     const details = pageDetails[page];
     setText("page-eyebrow", details.label);
@@ -1694,6 +1839,8 @@ function startApp(root: HTMLDivElement) {
         return;
       }
       if (page === "form") return;
+      if (page === "performance") { renderPerformanceReview(); renderDataConfidence(currentTeam!); return; }
+      if (page === "watchlist") { await loadWatchlist(); return; }
       if (page === "transfer-lab") {
         await loadTransferLab();
         return;
@@ -1706,6 +1853,7 @@ function startApp(root: HTMLDivElement) {
           const parsed = injuryReportSchema.safeParse(response);
           if (!parsed.success) throw new Error("The injury report returned data in an unexpected format.");
           latestInjuryReport = parsed.data;
+          if (currentTeam) renderDataConfidence(currentTeam);
           leagueInjuryPage = 1;
           renderOwnWatch();
           renderFullInjuryReport(parsed.data);
@@ -1783,6 +1931,7 @@ function startApp(root: HTMLDivElement) {
     if (requestVersion !== pageRequestVersion) return;
     if (!parsed.success) throw new Error("The player directory returned data in an unexpected format.");
     const directory = parsed.data;
+    (window as any).__fplDirectoryPlayers = directory.players;
     playerDirectoryPage = directory.page;
     renderPlayerDirectory(directory);
     setPageNotice(`${directory.total.toLocaleString()} players match these filters.`, "success");
@@ -1817,6 +1966,15 @@ function startApp(root: HTMLDivElement) {
       appendCell(row, player.minutes.toLocaleString());
       appendCell(row, String(player.bonus ?? 0));
       appendCell(row, `${player.selected_by_percent.toFixed(1)}%`);
+      const watchCell = document.createElement("td");
+      const watchButton = document.createElement("button");
+      watchButton.type = "button";
+      watchButton.className = "button button-quiet button-small watchlist-toggle";
+      watchButton.dataset.watchPlayerId = String(player.player_id);
+      watchButton.textContent = readWatchlist().some(item => item.player_id === player.player_id) ? "Watching" : "＋ Watch";
+      watchButton.setAttribute("aria-pressed", String(readWatchlist().some(item => item.player_id === player.player_id)));
+      watchCell.append(watchButton);
+      row.append(watchCell);
       body.append(row);
     }
     if (!directory.players.length) appendEmptyRow(body, "No players match these filters.", 9);
@@ -1827,6 +1985,114 @@ function startApp(root: HTMLDivElement) {
     if (previous instanceof HTMLButtonElement) previous.disabled = directory.page <= 1;
     if (next instanceof HTMLButtonElement) next.disabled = directory.page >= directory.total_pages;
     updateSortHeadingIndicators("[data-player-sort-field]", "data-player-sort-field", playerSortField, playerSortDirection, playerSortTouched);
+  };
+
+  const toggleWatchlistPlayer = (player: PlayerDirectory["players"][number]) => {
+    const entries = readWatchlist();
+    const existing = entries.findIndex(item => item.player_id === player.player_id);
+    if (existing >= 0) entries.splice(existing, 1);
+    else {
+      if (entries.length >= 15) {
+        setPageNotice("Your watchlist is full. Remove a player before adding another.", "error");
+        return;
+      }
+      entries.push({
+        player_id: player.player_id, name: player.name, team: player.team, position: player.position,
+        price_m: player.price_m, form: player.form, total_points: player.total_points,
+        status: player.status, chance: player.chance_of_playing_next_round,
+        added_at: new Date().toISOString(), alerts: []
+      });
+    }
+    writeWatchlist(entries);
+    const button = document.querySelector<HTMLButtonElement>(`[data-watch-player-id="${player.player_id}"]`);
+    if (button) {
+      const watching = entries.some(item => item.player_id === player.player_id);
+      button.textContent = watching ? "Watching" : "＋ Watch";
+      button.setAttribute("aria-pressed", String(watching));
+    }
+    if (activePage === "watchlist") void loadWatchlist();
+  };
+
+  const renderWatchlist = (entries: WatchlistEntry[]) => {
+    const body = document.getElementById("watchlist-body");
+    const alertList = document.getElementById("watchlist-alerts");
+    if (!(body instanceof HTMLTableSectionElement) || !alertList) return;
+    body.replaceChildren();
+    alertList.replaceChildren();
+    const alerts = entries.flatMap(entry => entry.alerts.map(alert => ({ ...alert, name: entry.name })))
+      .sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, 20);
+    for (const alert of alerts) {
+      const item = document.createElement("li");
+      item.textContent = `${alert.name}: ${alert.message} · ${formatDate(alert.created_at)}`;
+      alertList.append(item);
+    }
+    if (!alerts.length) {
+      const item = document.createElement("li");
+      item.textContent = "No watchlist changes recorded yet. Refresh the watchlist to check for updates.";
+      alertList.append(item);
+    }
+    for (const entry of entries) {
+      const row = document.createElement("tr");
+      appendCell(row, entry.name);
+      appendCell(row, entry.team);
+      appendCell(row, entry.position);
+      appendCell(row, `£${entry.price_m.toFixed(1)}m`);
+      appendCell(row, entry.form.toFixed(1));
+      appendCell(row, entry.status === "a" ? "Available" : entry.status.toUpperCase());
+      appendCell(row, entry.chance === null ? "Unknown" : `${entry.chance}%`);
+      const action = document.createElement("td");
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.className = "button button-quiet button-small";
+      remove.textContent = "Remove";
+      remove.addEventListener("click", () => {
+        writeWatchlist(readWatchlist().filter(item => item.player_id !== entry.player_id));
+        void loadWatchlist();
+      });
+      action.append(remove);
+      row.append(action);
+      body.append(row);
+    }
+    if (!entries.length) appendEmptyRow(body, "Your watchlist is empty. Add players from All Players.", 8);
+    setText("watchlist-count", `${entries.length} / 15 players`);
+  };
+
+  const loadWatchlist = async () => {
+    const entries = readWatchlist();
+    if (!entries.length) { renderWatchlist(entries); setPageNotice("Add players from All Players to start tracking them."); return; }
+    setPageNotice("Checking the latest FPL data for your watchlist…");
+    for (const entry of entries) {
+      try {
+        const response = z.object({ player: playerCardSchema }).passthrough()
+          .parse(await callMcpTool("get_player_analysis", { player_id: entry.player_id }));
+        const latest = response.player;
+        const alerts: WatchlistEntry["alerts"] = [...entry.alerts];
+        const price = latest.price_m;
+        if (Math.abs(price - entry.price_m) >= 0.05) alerts.unshift({
+          message: `price changed from £${entry.price_m.toFixed(1)}m to £${price.toFixed(1)}m`,
+          created_at: new Date().toISOString()
+        });
+        if (latest.status !== entry.status || latest.chance_of_playing_next_round !== entry.chance) alerts.unshift({
+          message: `availability changed (${entry.status} → ${latest.status}; chance ${entry.chance ?? "unknown"}% → ${latest.chance_of_playing_next_round ?? "unknown"}%)`,
+          created_at: new Date().toISOString()
+        });
+        if (Math.abs(latest.form - entry.form) >= 1) alerts.unshift({
+          message: `form moved from ${entry.form.toFixed(1)} to ${latest.form.toFixed(1)}`,
+          created_at: new Date().toISOString()
+        });
+        Object.assign(entry, {
+          name: latest.name, team: latest.team, position: latest.position, price_m: price,
+          form: latest.form, total_points: latest.total_points, status: latest.status,
+          chance: latest.chance_of_playing_next_round, checked_at: new Date().toISOString(),
+          alerts: alerts.slice(0, 5)
+        });
+      } catch {
+        entry.checked_at = entry.checked_at ?? undefined;
+      }
+    }
+    writeWatchlist(entries);
+    renderWatchlist(entries);
+    setPageNotice("Watchlist checked against the latest available FPL player data.", "success");
   };
 
   const loadPlayerDetails = async (playerId: number) => {
@@ -2676,6 +2942,7 @@ function startApp(root: HTMLDivElement) {
     setText("stat-bank", latest?.bank_m === null || latest?.bank_m === undefined ? "Bank —" : `Bank £${latest.bank_m.toFixed(1)}m`);
     setText("snapshot-time", latest ? `GW ${latest.gameweek} · ${formatDate(latest.captured_at)}` : "No snapshot");
     setText("last-sync", team.last_synced_at ? `Last synced ${formatDate(team.last_synced_at)}` : "Sync time unavailable");
+    renderDataConfidence(team);
 
     const squadBody = document.getElementById("squad-body");
     if (!(squadBody instanceof HTMLTableSectionElement)) throw new Error("The squad table is missing.");
