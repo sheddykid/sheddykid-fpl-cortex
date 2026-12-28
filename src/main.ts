@@ -781,8 +781,8 @@ function startApp(root: HTMLDivElement) {
     setText(
       "auth-description",
       authMode === "signin"
-        ? "Use your Geolens Supabase Auth account to continue."
-        : "Create an account in the shared Geolens Supabase Auth project."
+        ? "Sign in to your FPL Cortex account to continue."
+        : "Create an account to save your FPL team and analysis in FPL Cortex."
     );
     setText("auth-submit", authMode === "signin" ? "Sign in" : "Create account");
     setText("auth-switch-label", authMode === "signin" ? "New to FPL Cortex?" : "Already have an account?");
