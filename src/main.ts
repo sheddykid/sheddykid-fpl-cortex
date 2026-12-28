@@ -281,6 +281,8 @@ const injuryReportSchema = z.object({
     chance_of_playing_next_round: z.number().nullable(),
     news: z.string()
   }).passthrough()),
+  recent_changes: z.array(z.object({ player_id: z.number().int(), name: z.string(), team: z.string(), severity: z.string(), summary: z.string(), changed_at: z.string() }).passthrough()).optional(),
+  monitor_checked_at: z.string().nullable().optional(),
   caveat: z.string().optional()
 }).passthrough();
 
@@ -1664,7 +1666,8 @@ function startApp(root: HTMLDivElement) {
           setPiecePage = 1;
           renderFullSetPieceReport(parsed.data);
         }
-        setPageNotice(page === "injuries" ? "League availability data loaded." : "League set-piece data loaded.", "success");
+        const injurySummary = page === "injuries" ? parsedInjuryChangeSummary(latestInjuryReport) : "";
+        setPageNotice(page === "injuries" ? injurySummary : "League set-piece data loaded.", page === "injuries" ? "info" : "success");
         return;
       }
       if (page === "overview" || page === "planner" || page === "fixtures" || page === "rank") {
@@ -1967,7 +1970,8 @@ function startApp(root: HTMLDivElement) {
     for (const suggestion of plan.transfers.suggestions) {
       const row = document.createElement("tr");
       appendCell(row, `${suggestion.outgoing.name} (${positionCode(suggestion.outgoing.position)}) · ${suggestion.outgoing.team}`);
-      appendCell(row, `${suggestion.incoming.name} (${positionCode(suggestion.incoming.position)}) · ${suggestion.incoming.team}`);
+      const actionLabel = (suggestion as any).action?.replaceAll("_", " ");
+      appendCell(row, `${suggestion.incoming.name} (${positionCode(suggestion.incoming.position)}) · ${suggestion.incoming.team}${actionLabel ? " · " + actionLabel : ""}`);
       appendCell(row, `£${suggestion.selling_price_m.toFixed(1)}m`);
       appendCell(row, `+${suggestion.score_gain.toFixed(1)}`);
       if (bodyId === "transfers-body") appendCell(row, `${Math.round((suggestion.incoming.chance_of_playing_next_round ?? 100))}%`);
@@ -2145,6 +2149,17 @@ function startApp(root: HTMLDivElement) {
       }
       if (!squad.length) appendEmptyRow(cards, "No squad snapshot is available yet.", 6);
     }
+  };
+
+  const parsedInjuryChangeSummary = (report: z.infer<typeof injuryReportSchema> | null) => {
+    const changes = report?.recent_changes ?? [];
+    if (!changes.length) return "League availability data loaded. No changes recorded since the monitoring baseline.";
+    const urgent = changes.filter(change => change.severity === "urgent").length;
+    const improved = changes.filter(change => change.severity === "improved").length;
+    const latest = changes.slice(0, 3).map(change => change.name + ": " + change.summary).join(" · ");
+    return changes.length + " recent availability/news changes"
+      + (urgent ? "; " + urgent + " urgent" : "")
+      + (improved ? "; " + improved + " improved" : "") + ". " + latest;
   };
 
   const renderFullInjuryReport = (report: z.infer<typeof injuryReportSchema>) => {
