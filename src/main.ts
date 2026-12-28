@@ -1082,7 +1082,7 @@ function startApp(root: HTMLDivElement) {
           <a class="brand" href="/">
             <span class="brand-mark">FC</span><span>FPL CORTEX</span>
           </a>
-          <span id="topbar-team-name" class="topbar-team-name" aria-label="Linked FPL team"></span>
+          <span id="topbar-team-name" class="topbar-team-name" aria-label="Linked FPL team"></span><span id="topbar-gameweek" class="topbar-gameweek">GW —</span>
         </header>
 
         <div class="dashboard-layout">
@@ -1339,14 +1339,7 @@ function startApp(root: HTMLDivElement) {
                       </div>
                     </div>
                   </section>
-                  
-
-                  <section class="content-card">
-                    <div class="card-heading"><div><p class="eyebrow">RECOMMENDATION LOG</p><h3>Transfer recommendations</h3></div><span id="decision-history-count" class="muted small">—</span></div>
-                    <p class="muted">Every saved planner run, including the outgoing player, recommended target, affordability, score difference, urgency and your recorded response.</p>
-                    <div class="table-wrap"><table><thead><tr><th>GW</th><th>Date</th><th>Player out</th><th>Player in</th><th>Sell value</th><th>Score gain</th><th>Priority</th><th>Your decision</th></tr></thead><tbody id="decision-history-body"></tbody></table></div>
-                  </section>
-                  <section class="content-card data-confidence-card">
+<section class="content-card data-confidence-card">
                     <div class="card-heading"><div><p class="eyebrow">DATA CONFIDENCE</p><h3>Source freshness</h3></div><span class="muted small">Updated from FPL data</span></div>
                     <div class="confidence-grid">
                       <div><span>Manager sync</span><strong id="confidence-sync-status" class="confidence-status">—</strong><small id="confidence-sync-time">—</small></div>
@@ -1853,8 +1846,8 @@ function startApp(root: HTMLDivElement) {
   const renderTransferDecisionHistory = (history: z.infer<typeof transferDecisionHistorySchema>) => {
     const body = document.getElementById("decision-history-body");
     const actualBody = document.getElementById("actual-transfers-body");
-    if (!(body instanceof HTMLTableSectionElement) || !(actualBody instanceof HTMLTableSectionElement)) return;
-    body.replaceChildren(); actualBody.replaceChildren();
+    if (!(actualBody instanceof HTMLTableSectionElement)) return;
+    if (body instanceof HTMLTableSectionElement) body.replaceChildren(); actualBody.replaceChildren();
     let count = 0;
     for (const run of history.runs) for (const decision of run.decisions) {
       count += 1;
@@ -1877,7 +1870,7 @@ function startApp(root: HTMLDivElement) {
       });
       cell.append(select); row.append(cell); body.append(row);
     }
-    if (!count) appendEmptyRow(body,"No saved transfer recommendations yet. Open the Gameweek Planner to generate the first decision set.",8);
+    if (body instanceof HTMLTableSectionElement && !count) appendEmptyRow(body,"No saved transfer recommendations yet.",8);
     for (const transfer of history.actual_transfers) {
       const row = document.createElement("tr"); appendCell(row,`GW${transfer.gameweek}`);
       appendCell(row,transfer.transfer_time ? formatDate(transfer.transfer_time) : "—");
@@ -2242,6 +2235,7 @@ function startApp(root: HTMLDivElement) {
         already_in_squad: z.boolean(),
         comparison: z.object({ position:z.string(), peer_pool_size:z.number(), squad_position_count:z.number(), weakest_current_player:playerCardSchema.nullable(), weakest_current_player_score:z.number().nullable(), score_difference:z.number().nullable(), verdict:z.string() }),
         metric_breakdown:z.array(z.object({metric:z.string(),percentile:z.number(),weight:z.number()})),
+        defcon_matches:z.number().nullable().optional(),
         similar_players:z.array(z.object({player:playerCardSchema,similarity:z.number()})),
         injury_return_signal:z.object({returned_from_injury:z.boolean(),recent_minutes:z.number(),previous_five_minutes:z.number(),availability_probability:z.number()}),
         methodology:z.string()
@@ -2274,7 +2268,7 @@ function startApp(root: HTMLDivElement) {
       ratingPanel.append(ratingValue,ratingLabel);
       const statGrid = document.createElement("div"); statGrid.className = "player-profile-stats";
       const stat = (label:string,value:string) => { const item=document.createElement("div"); const name=document.createElement("span"); name.textContent=label; const amount=document.createElement("strong"); amount.textContent=value; item.append(name,amount); return item; };
-      statGrid.append(stat("Clean sheets",String((response.player as any).clean_sheets ?? "—")),stat("Points / game",response.player.points_per_game.toFixed(1)),stat("Minutes",response.player.minutes.toLocaleString()),stat("Bonus",String(response.player.bonus ?? 0)),stat("Selected by",response.player.ownership_pct.toFixed(1)+"%"),stat("Availability",response.player.chance_of_playing_next_round===null?"Unknown":response.player.chance_of_playing_next_round+"%"));
+      statGrid.append(stat("Clean sheets",String((response.player as any).clean_sheets ?? "—")),stat("DefCon matches",response.defcon_matches == null ? "Not available" : String(response.defcon_matches)),stat("Points / game",response.player.points_per_game.toFixed(1)),stat("Minutes",response.player.minutes.toLocaleString()),stat("Bonus",String(response.player.bonus ?? 0)),stat("Selected by",response.player.ownership_pct.toFixed(1)+"%"),stat("Availability",response.player.chance_of_playing_next_round===null?"Unknown":response.player.chance_of_playing_next_round+"%"));
       const analysisBlock=document.createElement("div"); analysisBlock.className="player-profile-analysis";
       const analysisTitle=document.createElement("p"); analysisTitle.className="eyebrow"; analysisTitle.textContent="TEAM-SPECIFIC REPLACEMENT CHECK";
       const analysisText=document.createElement("p");
@@ -2282,22 +2276,11 @@ function startApp(root: HTMLDivElement) {
       const injuryNote=document.createElement("p"); injuryNote.className="muted small"; injuryNote.textContent=response.injury_return_signal.returned_from_injury ? "Return-from-injury signal: available status and increasing recent minutes after a low-minute period." : "Current availability and recent minutes are included in the rating; recovery is only flagged when recent minutes support it.";
       const methodology=document.createElement("p"); methodology.className="muted small"; methodology.textContent=response.methodology;
       analysisBlock.append(analysisTitle,analysisText,injuryNote,methodology);
-      const metricBlock=document.createElement("div"); metricBlock.className="player-profile-analysis";
-      const metricHeading=document.createElement("p"); metricHeading.className="eyebrow"; metricHeading.textContent="25-INDICATOR SCORE BREAKDOWN";
-      metricBlock.append(metricHeading);
-      for(const metric of response.metric_breakdown){
-        const line=document.createElement("div"); line.className="player-fit-metric";
-        const label=document.createElement("span"); label.textContent=metric.metric.replaceAll("_"," ");
-        const value=document.createElement("strong"); value.textContent=metric.percentile+"/100";
-        const track=document.createElement("span"); track.className="player-fit-track";
-        const fill=document.createElement("span"); fill.style.width=metric.percentile+"%"; track.append(fill);
-        line.append(label,value,track); metricBlock.append(line);
-      }
       const similarBlock=document.createElement("div"); similarBlock.className="player-profile-analysis";
       const similarTitle=document.createElement("p"); similarTitle.className="eyebrow"; similarTitle.textContent="SIMILAR PLAYERS"; similarBlock.append(similarTitle);
       for(const item of response.similar_players){ const button=document.createElement("button"); button.type="button"; button.className="similar-player-option"; button.textContent=item.player.name+" · "+item.similarity+"% similar · £"+item.player.price_m.toFixed(1)+"m"; button.addEventListener("click",()=>void loadPlayerDetails(item.player.id)); similarBlock.append(button); }
       if(!response.similar_players.length) similarBlock.append(document.createTextNode("No comparable players found."));
-      profile.append(kicker, title, badges, headline, ratingPanel, statGrid, analysisBlock, metricBlock, similarBlock);
+      profile.append(kicker, title, badges, headline, ratingPanel, statGrid, analysisBlock, similarBlock);
       panel.append(profile);
     } catch (error) {
       panel.textContent = error instanceof Error ? error.message : "Unable to load player analysis.";
@@ -2552,27 +2535,32 @@ function startApp(root: HTMLDivElement) {
      const advice = document.getElementById("chip-strategy-advice");
      if (advice) {
        advice.replaceChildren();
-       const used = new Set(plan.chips.used_chips.map(chip => chip.chip.toLowerCase().replaceAll("_","")));
-       const remaining = [["wildcard","Wildcard"],["freehit","Free Hit"],["bboost","Bench Boost"],["3xc","Triple Captain"]].filter(([key]) => !used.has(key));
+       const currentGw = currentTeam?.current_gameweek ?? 19;
+       const used = new Set(plan.chips.used_chips.map(chip => chip.chip.toLowerCase().replaceAll("_","").replaceAll(" ","")));
+       const chipKeys = [["wildcard","Wildcard"],["freehit","Free Hit"],["bboost","Bench Boost"],["3xc","Triple Captain"]] as const;
+       const remaining = chipKeys.filter(([key]) => !used.has(key));
        const doubles = plan.chips.upcoming_fixture_counts.filter(gw => gw.fixtures.some(item => item.fixture_count > 1));
        const captain = plan.captain.player.player;
        const captainDouble = doubles.find(gw => gw.fixtures.some(item => item.team === captain.team));
        const injured = plan.injury_watch.length;
        const reliableBench = plan.bench.filter(item => item.availability_probability >= 0.75).length;
-       const add = (title:string, detail:string) => {
-         const card=document.createElement("div"); card.className="chip-advice-item";
+       const add = (title:string, detail:string, urgent=false) => {
+         const card=document.createElement("div"); card.className="chip-advice-item"+(urgent?" chip-advice-urgent":"");
          const heading=document.createElement("strong"); heading.textContent=title;
          const body=document.createElement("p"); body.textContent=detail;
          card.append(heading,body); advice.append(card);
        };
+       if (currentGw <= 19) add("First-half chip deadline · GW19","Any unused first-half chips expire after GW19. Use them before the GW19 deadline where squad and fixtures justify it; they do not carry into GW20. A fresh set is issued from GW20.",true);
+       else add("Second-half chips · from GW20","The GW20 chip reset has begun. Recommendations below concern the renewed set.");
        for (const [key,label] of remaining) {
-         if (key==="wildcard") add(label,injured>=4 ? "Consider only if several flagged players create problems across multiple positions. Verify injury news and squad structure before activating." : "Hold for a wider squad rebuild; current injury flags alone do not justify using it.");
-         if (key==="freehit") add(label,doubles.length ? "A double-gameweek appears in GW"+doubles[0].gameweek+". Check whether your squad also has blanks before deciding; a double alone is not enough." : "Save for a confirmed blank or major fixture disruption when several starters are unavailable.");
-         if (key==="bboost") add(label,reliableBench>=3 ? "Your bench has "+reliableBench+" players at 75%+ availability. Wait until all four have secure minutes and favourable fixtures." : "Hold until all four bench players have reliable minutes, high availability and favourable fixtures.");
-         if (key==="3xc") add(label,captainDouble ? "Potential captain: "+captain.name+" in GW"+captainDouble.gameweek+" if his team has multiple fixtures. Confirm starts and fitness first." : "No double-gameweek captain opportunity is visible in the next three gameweeks. Keep the chip unused for now.");
+         const expiry = currentGw <= 19 ? " Must be used by the GW19 deadline or it expires." : "";
+         if (key==="wildcard") add(label,injured>=4 ? "Several flagged players may justify a rebuild, but verify confirmed injury news and squad structure." + expiry : "Hold unless a wider squad rebuild is needed. Do not activate merely to use it." + expiry,currentGw>=18&&currentGw<=19);
+         if (key==="freehit") add(label,doubles.length ? "Review GW"+doubles[0].gameweek+" for blank/double swings; use only if several starters are affected." + expiry : "Reserve for a major blank or fixture disruption." + expiry,currentGw>=18&&currentGw<=19);
+         if (key==="bboost") add(label,reliableBench>=3 ? "Your bench has "+reliableBench+" players at 75%+ availability. Wait until all four have secure minutes and good fixtures." + expiry : "Use only when all four bench players have reliable minutes and favourable fixtures." + expiry,currentGw>=18&&currentGw<=19);
+         if (key==="3xc") add(label,captainDouble ? "Potential captain: "+captain.name+" in GW"+captainDouble.gameweek+" if his team has multiple fixtures. Confirm starts and fitness." + expiry : "No strong double-gameweek captain window is visible in the current fixture horizon." + expiry,currentGw>=18&&currentGw<=19);
        }
-       if (!remaining.length) add("All chips used","FPL's chip history shows no remaining chips.");
-       const note=document.createElement("p"); note.className="muted small"; note.textContent="Rolling recommendation based on the next three gameweeks and current squad data. Recheck after fixture announcements and team news."; advice.append(note);
+       if (!remaining.length) add("No unused chips in this set","FPL's chip history shows all chips in this set have been used.");
+       const note=document.createElement("p"); note.className="muted small"; note.textContent="Advice refreshes with squad, fixture and injury data. GW19 expiry and GW20 renewal are handled separately."; advice.append(note);
      }
 
   };
