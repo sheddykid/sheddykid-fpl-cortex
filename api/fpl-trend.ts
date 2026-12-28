@@ -81,7 +81,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       ? completedWeeks.at(-2)!
       : completedWeeks.at(-1) ?? null;
 
-    const gameweeks = completedWeeks.map((week, index) => ({
+    const gameweeks: Array<{
+      gameweek: number;
+      overallRank: number;
+      previousRank: number | null;
+      points: number;
+      totalPoints: number;
+      isCurrent?: boolean;
+    }> = completedWeeks.map((week, index) => ({
       gameweek: week.event,
       overallRank: week.overall_rank,
       previousRank: completedWeeks[index - 1]?.overall_rank ?? null,
