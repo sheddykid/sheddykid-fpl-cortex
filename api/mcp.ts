@@ -123,7 +123,9 @@ const common = z.object({
   page_size:z.number().int().min(10).max(100).optional(),
   sort_by:z.enum(["points","form","price","ownership","minutes","name","team","position","bonus"]).optional(),
   availability_filter:z.enum(["all","available","doubtful","unavailable"]).optional(),
-  set_piece_only:z.boolean().optional()
+  set_piece_only:z.boolean().optional(),
+  decision_id:z.string().uuid().optional(),
+  status:z.enum(["kept","rejected","deferred","made"]).optional()
 }).passthrough();
 
 const definitions: Array<{name:string; title:string; description:string}> = [
@@ -347,7 +349,7 @@ async function getTransferDecisionHistory(userId: string, teamId: number, limit 
     : [];
   const playerMap = new Map(players.map(row => [row.id, row.fpl_player_id]));
   const b = await base();
-  const name = (id: number | undefined) => id ? playerCard(b.elements.find(player => player.id === id) as Player, b) : null;
+  const name = (id: number | undefined) => { const found = id ? b.elements.find(player => player.id === id) : undefined; return found ? playerCard(found, b) : null; };
   const actualTransfers = transfers.map(row => ({
     gameweek: row.gameweek,
     transfer_time: row.transfer_time,
