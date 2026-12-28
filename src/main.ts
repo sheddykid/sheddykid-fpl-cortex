@@ -885,8 +885,9 @@ function startApp(root: HTMLDivElement) {
     const loading = document.getElementById("fpl-trend-loading");
     const content = document.getElementById("fpl-trend-content");
     const error = document.getElementById("fpl-trend-error");
-    if (loading) loading.hidden = false;
-    if (content) content.hidden = true;
+    const hasVisibleTrend = Boolean(content && !content.hidden);
+    if (loading) loading.hidden = hasVisibleTrend;
+    if (content && !hasVisibleTrend) content.hidden = true;
     if (error) error.hidden = true;
     try {
       const response = fplTrendSchema.safeParse(await fetchApi("/api/fpl-trend", {
@@ -905,18 +906,22 @@ function startApp(root: HTMLDivElement) {
     } catch (errorValue) {
       if (requestVersion !== fplTrendRequestVersion || managerId !== selectedManagerId) return;
       if (loading) loading.hidden = true;
-      if (content) content.hidden = true;
+      const stillHasTrend = Boolean(content && !content.hidden);
       if (error) {
-        error.hidden = false;
-        error.replaceChildren(document.createTextNode(
-          errorValue instanceof Error ? errorValue.message : "Could not load your FPL history."
-        ));
-        const retry = document.createElement("button");
-        retry.type = "button";
-        retry.className = "fpl-trend-retry";
-        retry.textContent = "Try again";
-        retry.addEventListener("click", () => void loadFplTrend());
-        error.append(" ", retry);
+        if (stillHasTrend) {
+          error.hidden = true;
+        } else {
+          error.hidden = false;
+          error.replaceChildren(document.createTextNode(
+            errorValue instanceof Error ? errorValue.message : "Could not load your FPL history."
+          ));
+          const retry = document.createElement("button");
+          retry.type = "button";
+          retry.className = "fpl-trend-retry";
+          retry.textContent = "Try again";
+          retry.addEventListener("click", () => void loadFplTrend());
+          error.append(" ", retry);
+        }
       }
     }
   };
@@ -941,6 +946,7 @@ function startApp(root: HTMLDivElement) {
           <a class="brand" href="/">
             <span class="brand-mark">FC</span><span>FPL CORTEX</span>
           </a>
+          <span id="topbar-team-name" class="topbar-team-name" aria-label="Linked FPL team"></span>
         </header>
 
         <div class="dashboard-layout">
@@ -2443,6 +2449,11 @@ function startApp(root: HTMLDivElement) {
     setText("season-label", currentGameweek ? `GAMEWEEK ${currentGameweek}` : "GAMEWEEK —");
     setText("team-title", displayName);
     setText("sidebar-team-title", displayName);
+    const topbarTeamName = document.getElementById("topbar-team-name");
+    if (topbarTeamName) {
+      topbarTeamName.textContent = displayName;
+      topbarTeamName.setAttribute("title", displayName);
+    }
     const livePoints = team.live?.points ?? lastGameweek?.points ?? null;
     const liveOverallPoints = team.live?.overall_points ?? null;
     const liveOverallRank = team.live?.overall_rank ?? lastGameweek?.overall_rank ?? null;
