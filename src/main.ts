@@ -1197,7 +1197,8 @@ ${pageMarkup.performance}
       transferLabTransfers = 0;
       void loadSelectedManager();
     });
-    document.getElementById("news-inbox-refresh")?.addEventListener("click", () => { void showPage("news-inbox"); });\n    document.getElementById("news-inbox-filter")?.addEventListener("change", () => { if (latestInjuryReport) renderNewsInbox(latestInjuryReport); });\n    document.getElementById("sign-out")?.addEventListener("click", () => {
+    document.getElementById("news-inbox-refresh")?.addEventListener("click", () => { void showPage("news-inbox"); });
+    document.getElementById("news-inbox-filter")?.addEventListener("change", () => { if (latestInjuryReport) renderNewsInbox(latestInjuryReport); });\n    document.getElementById("sign-out")?.addEventListener("click", () => {
       void signOut();
     });
     const sidebar = document.getElementById("main-sidebar");
