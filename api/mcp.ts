@@ -294,9 +294,9 @@ async function execute(name:string,a:any,userId?:string) {
       b.events.map(({ id, finished }) => ({ id, finished })),
       gameweek => entryPicks(a.team_id, gameweek)
     );
-    if (squadGameweek < event) {
-      try {
-        const transfers = await get<any[]>(`entry/${a.team_id}/transfers/`);
+    try {
+      const transfers = await get<any[]>(`entry/${a.team_id}/transfers/`);
+      if (squadGameweek < event) {
         const updatedPicks = applyTransfersToPicks(result.picks, transfers, squadGameweek, event);
         if (updatedPicks.length === result.picks.length) {
           result = { ...result, picks: updatedPicks };
@@ -304,9 +304,31 @@ async function execute(name:string,a:any,userId?:string) {
             squadGameweek = event;
           }
         }
-      } catch {
-        // Keep the completed-gameweek squad if transfer history is temporarily unavailable.
       }
+      // Public transfer history reveals acquisition cost for players bought during this season.
+      // It cannot reveal original-squad purchase prices; those remain unknown unless FPL exposes them.
+      const latestAcquisition = new Map<number, any>();
+      for (const transfer of transfers.slice().sort((left, right) =>
+        Number(left.event) - Number(right.event) || String(left.time ?? "").localeCompare(String(right.time ?? "")))) {
+        if (Number(transfer.event) <= event) latestAcquisition.set(Number(transfer.element_in), transfer);
+      }
+      result = {
+        ...result,
+        picks: result.picks.map((pick: any) => {
+          const acquisition = latestAcquisition.get(Number(pick.element));
+          const purchasePrice = pick.purchase_price ?? acquisition?.element_in_cost ?? null;
+          const outgoing = find(pick.element);
+          return {
+            ...pick,
+            purchase_price: purchasePrice,
+            selling_price: pick.selling_price ?? (purchasePrice !== null
+              ? sellingPriceTenths(Number(purchasePrice), outgoing.now_cost)
+              : null)
+          };
+        })
+      };
+    } catch {
+      // Keep the available squad data; unknown prices are deliberately not guessed.
     }
     const players = result.picks.map((pick: any) => find(pick.element));
     return { event, squadGameweek, result, players };
