@@ -182,6 +182,7 @@ export async function fplGet<T>(path: string): Promise<T> {
         return value;
       } catch (error) {
         if (error instanceof FplApiError && error.status !== 429) throw error;
+        if (error instanceof Error && error.message.startsWith("FPL API HTTP 403 for ")) throw error;
         lastError = error;
         if (attempt < 3) await new Promise(resolve => setTimeout(resolve, 300 * (attempt + 1)));
       }
