@@ -411,8 +411,14 @@ async function execute(name:string,a:any,userId?:string) {
       };
     }
     case "get_injury_report": {
+      const db = getDb();
+      const season = await checked<any>(db.from("seasons").select("id").eq("is_current", true).limit(1).maybeSingle());
+      const monitor = season ? await checked<any>(
+        db.from("system_state").select("value").eq("key", "injury_monitor:" + season.id).maybeSingle()
+      ) : null;
+      const recentChanges = (monitor?.value?.recent_changes ?? []).slice(0, 30);
       const ps=a.player_id?[find(a.player_id)]:all.filter(p=>p.team > 0 && b.teams.some(team => team.id === p.team)).filter(p=>!a.team_id||p.team===a.team_id).filter(p=>p.status!=="a"||p.news);
-      return {players:ps.map(p=>({player_id:p.id,name:p.web_name,team:b.teams.find(t=>t.id===p.team)?.name,status:p.status,chance_of_playing_next_round:p.chance_of_playing_next_round,news:p.news})),caveat:"FPL availability fields may lag press conferences; verify late team news."};
+      return {players:ps.map(p=>({player_id:p.id,name:p.web_name,team:b.teams.find(t=>t.id===p.team)?.name,status:p.status,chance_of_playing_next_round:p.chance_of_playing_next_round,news:p.news})),recent_changes:recentChanges,monitor_checked_at:monitor?.value?.checked_at ?? null,caveat:"FPL availability fields may lag press conferences; verify late team news. Change history starts after the first successful monitoring baseline."};
     }
     case "get_set_piece_takers": {
       const ps=all.filter(p=>(!a.team_id||p.team===a.team_id)&&(p.penalties_order||p.corners_and_indirect_freekicks_order||p.direct_freekicks_order));
@@ -575,7 +581,8 @@ async function execute(name:string,a:any,userId?:string) {
     case "get_gameweek_plan": {
       if (!userId) throw new Error("Sign in and link this FPL team before requesting a gameweek plan.");
       if (!a.team_id) throw new Error("team_id is required.");
-      await getMyTeam(userId, a.team_id);
+      const managerData = await getMyTeam(userId, a.team_id);
+      const freeTransfers = managerData.live?.free_transfers ?? null;
       const { event, squadGameweek, result, players } = await managerSquad();
       const [entry, history, fixtureRows] = await Promise.all([
         get<any>(`entry/${a.team_id}/`),
@@ -637,6 +644,36 @@ async function execute(name:string,a:any,userId?:string) {
       })));
       const scoreFor = (player: Player) => scores.get(player.id)?.score ?? 0;
       const scoreComponentsFor = (player: Player) => scores.get(player.id)?.components ?? null;
+      const horizonEvents = b.events.filter(gameweek => gameweek.id >= event && !gameweek.finished).slice(0, 3);
+      const horizonWeights = [1, 0.75, 0.5];
+      const horizonScoreMaps = horizonEvents.map((gameweek, index) => {
+        const gameweekFixtureEase = (teamId: number) => {
+          const teamFixtures = fixtureRows.filter(fixture => fixture.event === gameweek.id
+            && (fixture.team_h === teamId || fixture.team_a === teamId));
+          if (!teamFixtures.length) return 0;
+          const ease = teamFixtures.reduce((sum, fixture) => {
+            const difficulty = fixture.team_h === teamId ? fixture.team_h_difficulty : fixture.team_a_difficulty;
+            return sum + Math.max(0, Math.min(1, (6 - num(difficulty)) / 5));
+          }, 0);
+          return Math.min(1, ease);
+        };
+        const map = scoreGameweekPlayers(all.map(player => ({
+          id: player.id,
+          points_per_game: num(player.points_per_game),
+          form: num(player.form),
+          expected_goal_involvements_per_start: player.starts > 0 ? num(player.expected_goal_involvements) / player.starts : 0,
+          fixture_ease: gameweekFixtureEase(player.team),
+          set_piece_involvement: setPieceInvolvement(player),
+          availability: availabilityProbability(player),
+          minutes: player.minutes
+        })));
+        return { weight: horizonWeights[index] ?? 0.35, scores: map };
+      });
+      const horizonScoreFor = (player: Player) => {
+        const totalWeight = horizonScoreMaps.reduce((sum, item) => sum + item.weight, 0);
+        if (!totalWeight) return scoreFor(player);
+        return horizonScoreMaps.reduce((sum, item) => sum + (item.scores.get(player.id)?.score ?? 0) * item.weight, 0) / totalWeight;
+      };
       const describe = (player: Player) => ({
         player: playerCard(player, b),
         recommendation_score: scoreFor(player),
@@ -665,29 +702,44 @@ async function execute(name:string,a:any,userId?:string) {
           const sellingTenths = Number(pick.selling_price
             ?? sellingPriceTenths(Number(pick.purchase_price ?? outgoing.now_cost), outgoing.now_cost));
           const budgetTenths = sellingTenths + plannerBankTenths;
+          const outgoingHorizonScore = horizonScoreFor(outgoing);
+          const outgoingAvailability = availabilityProbability(outgoing);
+          const outgoingUnavailable = outgoing.status === "i" || outgoing.status === "u"
+            || outgoing.chance_of_playing_next_round === 0 || outgoingAvailability === 0;
+          const outgoingDoubtful = outgoing.status === "d"
+            || (outgoing.chance_of_playing_next_round !== null && outgoing.chance_of_playing_next_round < 75);
           const target = all
-            .filter(player => !selectedIds.has(player.id)
-              && player.element_type === outgoing.element_type
-              && player.now_cost <= budgetTenths
-              && availabilityProbability(player) > 0)
-            .sort((left, right) => scoreFor(right) - scoreFor(left))[0];
-          if (!target || scoreFor(target) <= scoreFor(outgoing)) return [];
-          const netTransfers = (target.transfers_in_event ?? 0) - (target.transfers_out_event ?? 0);
+            .filter(player => !selectedIds.has(player.id) && player.element_type === outgoing.element_type
+              && player.now_cost <= budgetTenths && availabilityProbability(player) > 0)
+            .map(player => ({ player, score: horizonScoreFor(player) }))
+            .sort((left, right) => right.score - left.score)[0];
+          if (!target) return [];
+          const scoreGain = target.score - outgoingHorizonScore;
+          if (scoreGain <= (outgoingUnavailable ? 0 : 2)) return [];
+          const netTransfers = (target.player.transfers_in_event ?? 0) - (target.player.transfers_out_event ?? 0);
+          const urgency = outgoingUnavailable ? "urgent" : outgoingDoubtful ? "wait_for_team_news" : scoreGain >= 5 ? "consider" : "hold";
+          const action = freeTransfers === 0 ? "evaluate_hit_before_moving"
+            : urgency === "urgent" ? "replace_before_deadline"
+            : urgency === "wait_for_team_news" ? "wait_for_team_news"
+            : urgency === "consider" ? "worth_considering" : "hold_transfer";
           return [{
-            outgoing: playerCard(outgoing, b),
-            incoming: playerCard(target, b),
-            selling_price_m: sellingTenths / 10,
-            available_budget_m: budgetTenths / 10,
-            score_gain: Math.round((scoreFor(target) - scoreFor(outgoing)) * 10) / 10,
-            incoming_score: scoreFor(target),
-            target_fixtures: fixturesForTeam(target.team, event),
+            outgoing: playerCard(outgoing, b), incoming: playerCard(target.player, b),
+            selling_price_m: sellingTenths / 10, available_budget_m: budgetTenths / 10,
+            score_gain: Math.round(scoreGain * 10) / 10,
+            current_gameweek_score_gain: Math.round((scoreFor(target.player) - scoreFor(outgoing)) * 10) / 10,
+            horizon_gameweeks: horizonEvents.map(gameweek => gameweek.id),
+            incoming_score: Math.round(target.score * 10) / 10,
+            outgoing_availability: Math.round(outgoingAvailability * 100),
+            urgency, action,
+            target_fixtures: fixturesForTeam(target.player.team, event + 2),
             price_pressure: netTransfers > 0 ? "upward" : netTransfers < 0 ? "downward" : "balanced",
-            ownership_pct: num(target.selected_by_percent)
+            ownership_pct: num(target.player.selected_by_percent)
           }];
-        }).sort((left: any, right: any) => right.score_gain - left.score_gain)
-          .filter((recommendation: any, index: number, recommendations: any[]) =>
-            recommendations.findIndex(candidate => candidate.incoming.id === recommendation.incoming.id) === index
-          ).slice(0, 5)
+        }).sort((left: any, right: any) =>
+          (left.urgency === "urgent" ? -1 : right.urgency === "urgent" ? 1 : right.score_gain - left.score_gain)
+        ).filter((recommendation: any, index: number, recommendations: any[]) =>
+          recommendations.findIndex(candidate => candidate.incoming.id === recommendation.incoming.id) === index
+        ).slice(0, 5)
         : [];
       const differentialRecommendations = Number.isFinite(plannerBankTenths)
         ? result.picks.flatMap((pick: any) => {
@@ -852,7 +904,13 @@ async function execute(name:string,a:any,userId?:string) {
         bench: selection.bench.map(player => describedById.get(player.id)),
         transfers: {
           suggestions: transferSuggestions,
-          policy: "One-transfer alternatives only. The plan does not assume a free transfer count or recommend taking a points hit."
+          free_transfers: freeTransfers,
+          horizon_gameweeks: horizonEvents.map(gameweek => gameweek.id),
+          policy: freeTransfers === null
+            ? "Transfer options use upcoming fixtures, but the free-transfer count could not be confirmed."
+            : freeTransfers === 0
+              ? "No free transfers remain. Treat options as alternatives only and evaluate any points-hit cost separately."
+              : "Options are ranked across upcoming gameweeks with availability urgency. Wait for team news when an outgoing player is doubtful."
         },
         differential_recommendations: differentialRecommendations,
         all_target_fixtures: targetFixtures.map(fixture => ({
