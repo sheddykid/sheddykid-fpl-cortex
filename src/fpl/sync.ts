@@ -1,5 +1,6 @@
 import { getDb, checked } from "./db.js";
 import { fplGet } from "./api.js";
+import { sellingPriceTenths } from "./analysis.js";
 
 type FplPlayer = Record<string, any> & {
   id: number; first_name: string; second_name: string; web_name: string;
@@ -282,12 +283,21 @@ export async function syncManager(managerId: number, ownerUserId?: string): Prom
         const squadRows = picksData.picks.flatMap(p => {
           const playerSeasonId = playerSeasonByFplId.get(p.element);
           if (!playerSeasonId) return [];
+          const latestAcquisition = (transfers ?? [])
+            .filter(t => Number(t.element_in) === Number(p.element) && Number(t.event) <= Number(gameweek))
+            .sort((left, right) => Number(right.event) - Number(left.event)
+              || String(right.time ?? "").localeCompare(String(left.time ?? "")))[0];
+          const purchasePrice = p.purchase_price ?? latestAcquisition?.element_in_cost ?? null;
+          const currentPlayer = bootstrap.elements.find(player => Number(player.id) === Number(p.element));
+          const sellingPrice = p.selling_price ?? (gameweek === currentEvent && purchasePrice !== null && currentPlayer
+            ? sellingPriceTenths(Number(purchasePrice), Number(currentPlayer.now_cost))
+            : null);
           return [{
             snapshot_id: snapshot.id, player_season_id: playerSeasonId,
             position_in_squad: p.position, multiplier: p.multiplier ?? 1,
             is_captain: Boolean(p.is_captain), is_vice_captain: Boolean(p.is_vice_captain),
-            purchase_price_tenths: p.purchase_price ?? null,
-            selling_price_tenths: p.selling_price ?? null
+            purchase_price_tenths: purchasePrice,
+            selling_price_tenths: sellingPrice
           }];
         });
         await checked(db.from("squad_snapshot_players").insert(squadRows));
