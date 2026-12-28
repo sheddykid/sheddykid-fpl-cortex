@@ -435,6 +435,8 @@ function startApp(root: HTMLDivElement) {
   let transferLabChip = "none";
   let autoSyncTimer: number | null = null;
   let autoSyncInFlight = false;
+  let dataRefreshTimer: number | null = null;
+  let dataRefreshInFlight = false;
   let teamRequestVersion = 0;
   let pageRequestVersion = 0;
   let gameweekPlan: GameweekPlan | null = null;
@@ -1448,6 +1450,23 @@ function startApp(root: HTMLDivElement) {
           autoSyncInFlight = false;
         }
       }, 60_000);
+    }
+    if (dataRefreshTimer === null) {
+      dataRefreshTimer = window.setInterval(async () => {
+        if (!session || selectedManagerId === null || document.hidden || autoSyncInFlight || dataRefreshInFlight) return;
+        dataRefreshInFlight = true;
+        try {
+          gameweekPlan = null;
+          gameweekPlanPromise = null;
+          latestInjuryReport = null;
+          await refreshLiveTeam();
+          await showPage(activePage);
+        } catch {
+          // Keep the current page usable; the next scheduled client refresh will retry.
+        } finally {
+          dataRefreshInFlight = false;
+        }
+      }, 15 * 60_000);
     }
     void refreshManagers();
     void showPage(activePage);
