@@ -468,6 +468,9 @@ function startApp(root: HTMLDivElement) {
   let gameweekPlan: GameweekPlan | null = null;
   let gameweekPlanPromise: Promise<GameweekPlan> | null = null;
   let playerDirectoryPage = 1;
+  let actualTransfersPage = 1;
+  let actualTransfersRows: z.infer<typeof transferDecisionHistorySchema>["actual_transfers"] = [];
+
   let playerSortField = "points";
   let playerSortDirection: "asc" | "desc" = "desc";
   let playerSortTouched = false;
@@ -1371,7 +1374,7 @@ function startApp(root: HTMLDivElement) {
 <section class="content-card page-card">
                     <div class="card-heading"><div><p class="eyebrow">OFFICIAL FPL ACTIVITY</p><h3>Actual transfers made</h3></div></div>
                     <p class="muted">Transfers are read from the official FPL transfer history synced into Cortex. This lets you compare recommendations with what you actually did.</p>
-                    <div class="table-wrap"><table><thead><tr><th>GW</th><th>Date</th><th>Player out</th><th>Player in</th><th>Sell value</th><th>Purchase price</th></tr></thead><tbody id="actual-transfers-body"></tbody></table></div>
+                    <div class="table-wrap"><table><thead><tr><th>GW</th><th>Date</th><th>Player out</th><th>Player in</th><th>Sell value</th><th>Purchase price</th></tr></thead><tbody id="actual-transfers-body"></tbody></table></div><div class="pagination"><button id="actual-transfers-prev" class="button button-quiet" type="button" disabled>Previous</button><span id="actual-transfers-page-label" class="muted small">Page 1 of 1</span><button id="actual-transfers-next" class="button button-quiet" type="button" disabled>Next</button></div>
                   </section>
 </section>
 
@@ -1581,6 +1584,8 @@ function startApp(root: HTMLDivElement) {
       if (Number.isSafeInteger(playerId)) selectTransferOut(playerId);
     });
     document.getElementById("player-modal-close")?.addEventListener("click", closePlayerModal);
+    document.getElementById("actual-transfers-prev")?.addEventListener("click",()=>{actualTransfersPage=Math.max(1,actualTransfersPage-1);renderActualTransfersPage();});
+    document.getElementById("actual-transfers-next")?.addEventListener("click",()=>{actualTransfersPage=Math.min(Math.ceil(actualTransfersRows.length/10),actualTransfersPage+1);renderActualTransfersPage();});
     document.getElementById("player-modal")?.addEventListener("click", event => {
       if (event.target === event.currentTarget) closePlayerModal();
     });
@@ -1878,16 +1883,32 @@ function startApp(root: HTMLDivElement) {
     const body = document.getElementById("decision-history-body");
     const actualBody = document.getElementById("actual-transfers-body");
     if (!(actualBody instanceof HTMLTableSectionElement)) return;
-    if (body instanceof HTMLTableSectionElement) body.replaceChildren(); actualBody.replaceChildren();
-    for (const transfer of history.actual_transfers) {
+    if (body instanceof HTMLTableSectionElement) body.replaceChildren();
+    actualTransfersRows = history.actual_transfers;
+    actualTransfersPage = Math.min(actualTransfersPage, Math.max(1, Math.ceil(actualTransfersRows.length / 10)));
+    renderActualTransfersPage();
+    setText("decision-history-count", `${history.runs.reduce((total, run) => total + run.decisions.length, 0)} saved recommendations`);
+  };
+
+  const renderActualTransfersPage = () => {
+    const actualBody = document.getElementById("actual-transfers-body");
+    if (!(actualBody instanceof HTMLTableSectionElement)) return;
+    actualBody.replaceChildren();
+    const start = (actualTransfersPage - 1) * 10;
+    for (const transfer of actualTransfersRows.slice(start, start + 10)) {
       const row = document.createElement("tr"); appendCell(row,`GW${transfer.gameweek}`);
       appendCell(row,transfer.transfer_time ? formatDate(transfer.transfer_time) : "—");
       appendCell(row,transfer.outgoing?.name ?? "Unknown player"); appendCell(row,transfer.incoming?.name ?? "Unknown player");
       appendCell(row,transfer.selling_price_m == null ? "Unknown" : `£${transfer.selling_price_m.toFixed(1)}m`);
       appendCell(row,transfer.purchase_price_m == null ? "Unknown" : `£${transfer.purchase_price_m.toFixed(1)}m`); actualBody.append(row);
     }
-    if (!history.actual_transfers.length) appendEmptyRow(actualBody,"No actual FPL transfers have been synced for this team yet.",6);
-    setText("decision-history-count",`${count} recommendations recorded`);
+    if (!actualTransfersRows.length) appendEmptyRow(actualBody,"No actual FPL transfers have been synced for this team yet.",6);
+    const pages = Math.max(1, Math.ceil(actualTransfersRows.length / 10));
+    setText("actual-transfers-page-label", `Page ${actualTransfersPage} of ${pages} · ${actualTransfersRows.length} transfers`);
+    const previous = document.getElementById("actual-transfers-prev");
+    const next = document.getElementById("actual-transfers-next");
+    if (previous instanceof HTMLButtonElement) previous.disabled = actualTransfersPage <= 1;
+    if (next instanceof HTMLButtonElement) next.disabled = actualTransfersPage >= pages;
   };
 
   const loadTransferDecisionHistory = async () => {
@@ -2228,7 +2249,7 @@ function startApp(root: HTMLDivElement) {
     setPageNotice("Watchlist checked against the latest available FPL player data.", "success");
   };
 
-  const loadPlayerDetails = async (playerId: number) => {
+  const loadPlayerDetails = async (playerId: number, compareToPlayerId?: number) => {
     if (selectedManagerId === null) return;
     const modal = document.getElementById("player-modal");
     const panel = document.getElementById("player-modal-content");
@@ -2241,13 +2262,13 @@ function startApp(root: HTMLDivElement) {
         rating: z.number().nullable(),
         rating_out_of: z.number(),
         already_in_squad: z.boolean(),
-        comparison: z.object({ position:z.string(), peer_pool_size:z.number(), squad_position_count:z.number(), weakest_current_player:playerCardSchema.nullable(), weakest_current_player_score:z.number().nullable(), score_difference:z.number().nullable(), verdict:z.string() }),
+        comparison: z.object({ position:z.string(), peer_pool_size:z.number(), squad_position_count:z.number(), weakest_current_player:playerCardSchema.nullable(), weakest_current_player_score:z.number().nullable(), selected_player_id:z.number().nullable().optional(), score_difference:z.number().nullable(), verdict:z.string() }),
         metric_breakdown:z.array(z.object({metric:z.string(),percentile:z.number(),weight:z.number()})),
         defcon_matches:z.number().nullable().optional(),
         similar_players:z.array(z.object({player:playerCardSchema,similarity:z.number()})),
         injury_return_signal:z.object({returned_from_injury:z.boolean(),recent_minutes:z.number(),previous_five_minutes:z.number(),availability_probability:z.number()}),
         methodology:z.string()
-      }).passthrough().parse(await callMcpTool("get_player_fit", { team_id:selectedManagerId, player_id:playerId }));
+      }).passthrough().parse(await callMcpTool("get_player_fit", { team_id:selectedManagerId, player_id:playerId, compare_to_player_id:compareToPlayerId }));
       panel.replaceChildren();
       const profile = document.createElement("div");
       profile.className = "player-profile";
@@ -2283,6 +2304,14 @@ function startApp(root: HTMLDivElement) {
       analysisText.textContent=response.already_in_squad ? "This player is already in your linked squad. Cortex does not assign an incoming-player replacement score." : response.comparison.weakest_current_player ? response.comparison.verdict.replaceAll("_"," ") + " versus your lowest-rated " + response.comparison.position.toLowerCase() + ": " + response.comparison.weakest_current_player.name + " (" + (response.comparison.weakest_current_player_score?.toFixed(1) ?? "—") + "/10)." : "No same-position player is available in your squad for a replacement comparison.";
       const injuryNote=document.createElement("p"); injuryNote.className="muted small"; injuryNote.textContent=response.injury_return_signal.returned_from_injury ? "Return-from-injury signal: available status and increasing recent minutes after a low-minute period." : "Current availability and recent minutes are included in the rating; recovery is only flagged when recent minutes support it.";
       const methodology=document.createElement("p"); methodology.className="muted small"; methodology.textContent=response.methodology;
+      const squadOptions=(currentTeam?.latest_snapshot?.squad??[]).filter(slot=>slot.player&&slot.player.element_type===({Goalkeeper:1,Defender:2,Midfielder:3,Forward:4}[response.player.position]??0));
+      if(!response.already_in_squad&&squadOptions.length){
+        const compareLabel=document.createElement("label");compareLabel.className="player-compare-label";compareLabel.textContent="Compare against your squad player";
+        const compareSelect=document.createElement("select");compareSelect.className="player-compare-select";
+        for(const slot of squadOptions){const p=slot.player!;const option=document.createElement("option");option.value=String(p.fpl_player_id);option.textContent=p.web_name;option.selected=p.fpl_player_id===(response.comparison.selected_player_id??response.comparison.weakest_current_player?.id);compareSelect.append(option);}
+        compareSelect.addEventListener("change",()=>void loadPlayerDetails(playerId,Number(compareSelect.value)));
+        analysisBlock.append(compareLabel,compareSelect);
+      }
       analysisBlock.append(analysisTitle,analysisText,injuryNote,methodology);
       const similarBlock=document.createElement("div"); similarBlock.className="player-profile-analysis";
       const similarTitle=document.createElement("p"); similarTitle.className="eyebrow"; similarTitle.textContent="SIMILAR PLAYERS"; similarBlock.append(similarTitle);
