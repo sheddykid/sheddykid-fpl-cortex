@@ -2142,3 +2142,23 @@ td:first-child {
   .performance-chart { min-height: 160px; }
   .performance-bar-column { height: 140px; }
 }
+
+
+/* Transfer decision history and recommendation-led watchlist. */
+.decision-status-select {
+  min-width: 145px;
+  max-width: 100%;
+  padding: 7px 9px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface-soft);
+  color: var(--text);
+  font: inherit;
+  font-size: 11px;
+}
+#recommended-watchlist-body td:last-child { min-width: 220px; white-space: normal; }
+#decision-history-body td, #actual-transfers-body td { white-space: nowrap; }
+@media (max-width: 620px) {
+  .decision-status-select { min-width: 132px; }
+  #recommended-watchlist-body td:last-child { min-width: 180px; }
+}
