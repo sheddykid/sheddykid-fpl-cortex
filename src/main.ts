@@ -1984,7 +1984,7 @@ function startApp(root: HTMLDivElement) {
       body.append(row);
     }
     if (!plan.transfers.suggestions.length) {
-      appendEmptyRow(body, "No affordable one-transfer upgrade improves the current gameweek score.", bodyId === "transfers-body" ? 6 : 6);
+      appendEmptyRow(body, "No affordable one-transfer upgrade clears the multi-gameweek value threshold.", bodyId === "transfers-body" ? 6 : 6);
     }
   };
 
