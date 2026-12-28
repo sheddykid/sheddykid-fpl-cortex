@@ -145,6 +145,8 @@ const definitions: Array<{name:string; title:string; description:string}> = [
   {name:"find_transfer_targets",title:"Transfer targets",description:"Find replacement candidates by position and budget. Supply player_id with optional bank_m, or position and budget_m."},
   {name:"optimise_squad",title:"Squad optimisation",description:"Evaluate squad composition and identify improvements from a public FPL Team ID. Supply team_id."},
   {name:"get_gameweek_plan",title:"Upcoming gameweek plan",description:"Combine applicable FPL evidence into a team-specific upcoming-gameweek plan with lineup, bench, captain, transfer options, fixtures, availability, rank, chips and transparent analysis coverage. Supply linked team_id."},
+  {name:"get_transfer_decision_history",title:"Transfer decision history",description:"Retrieve saved transfer recommendations, manager responses and actual FPL transfers for a linked team. Supply team_id and optional limit."},
+  {name:"update_transfer_decision",title:"Update transfer decision",description:"Record whether a saved recommendation was kept, rejected, deferred or marked as made. Supply team_id, decision_id and status."},
   {name:"recommend_starting_xi",title:"Starting XI",description:"Recommend the strongest legal starting XI from a public FPL Team ID. Supply team_id and optional gameweek."},
   {name:"recommend_captain",title:"Captain recommendation",description:"Rank captain and vice-captain options using expected opportunity, form and fixtures. Supply team_id."},
   {name:"evaluate_transfer_hit",title:"Transfer hit evaluation",description:"Estimate whether a points hit is justified over a stated horizon. Supply transfer_out_id, transfer_in_id and optional hit_cost."},
@@ -276,10 +278,122 @@ async function getMyTeam(userId: string, fplManagerId?: number) {
   };
 }
 
+async function saveTransferDecisionRun(userId: string, teamId: number, gameweek: number, suggestions: any[], context: Record<string, unknown>) {
+  const db = getDb();
+  const manager = await checked<any>(db.from("managers").select("id")
+    .eq("owner_user_id", userId).eq("fpl_manager_id", teamId).maybeSingle());
+  if (!manager) throw new Error("The selected FPL team is not linked to this account.");
+  const managerSeason = await checked<any>(db.from("manager_seasons").select("id,season_id")
+    .eq("manager_id", manager.id).order("season_id", { ascending: false }).limit(1).maybeSingle());
+  if (!managerSeason) throw new Error("The manager season must be synced before saving transfer decisions.");
+  const playerIds = [...new Set(suggestions.flatMap(item => [Number(item.outgoing.id), Number(item.incoming.id)]))];
+  const playerRows = playerIds.length
+    ? await checked<any[]>(db.from("player_seasons").select("id,fpl_player_id")
+        .eq("season_id", managerSeason.season_id).in("fpl_player_id", playerIds))
+    : [];
+  const playerSeasonIds = new Map(playerRows.map(row => [Number(row.fpl_player_id), row.id]));
+  const run = await checked<any>(db.from("decision_runs").insert({
+    manager_season_id: managerSeason.id,
+    gameweek,
+    decision_type: "transfer_plan",
+    inputs: { team_id: teamId, ...context },
+    summary: suggestions.length
+      ? `FPL Cortex generated ${suggestions.length} transfer recommendation(s) for GW${gameweek}.`
+      : `FPL Cortex found no qualifying transfer recommendation for GW${gameweek}.`,
+    status: "generated"
+  }).select("id").single());
+  if (suggestions.length) {
+    const rows = suggestions.map((item, index) => ({
+      decision_run_id: run.id,
+      rank_order: index + 1,
+      action: item.action ?? "consider_transfer",
+      subject_player_season_id: playerSeasonIds.get(Number(item.outgoing.id)) ?? null,
+      target_player_season_id: playerSeasonIds.get(Number(item.incoming.id)) ?? null,
+      recommendation: item,
+      rationale: {
+        urgency: item.urgency,
+        score_gain: item.score_gain,
+        horizon_gameweeks: item.horizon_gameweeks,
+        target_fixtures: item.target_fixtures
+      },
+      confidence: item.urgency === "urgent" ? 0.85 : item.urgency === "wait_for_team_news" ? 0.55 : 0.65,
+      accepted: null
+    }));
+    await checked(db.from("decisions").insert(rows));
+  }
+  return run.id;
+}
+
+async function getTransferDecisionHistory(userId: string, teamId: number, limit = 50) {
+  const db = getDb();
+  const manager = await checked<any>(db.from("managers").select("id")
+    .eq("owner_user_id", userId).eq("fpl_manager_id", teamId).maybeSingle());
+  if (!manager) throw new Error("The selected FPL team is not linked to this account.");
+  const managerSeason = await checked<any>(db.from("manager_seasons").select("id,season_id")
+    .eq("manager_id", manager.id).order("season_id", { ascending: false }).limit(1).maybeSingle());
+  if (!managerSeason) throw new Error("No synced manager season is available.");
+  const [runs, transfers] = await Promise.all([
+    checked<any[]>(db.from("decision_runs")
+      .select("id,gameweek,generated_at,summary,status,inputs,decisions(id,rank_order,action,recommendation,rationale,confidence,expected_points,accepted,actualised_at,created_at)")
+      .eq("manager_season_id", managerSeason.id).eq("decision_type", "transfer_plan")
+      .order("generated_at", { ascending: false }).limit(Math.max(1, Math.min(limit, 100)))),
+    checked<any[]>(db.from("manager_transfers")
+      .select("id,gameweek,player_out_season_id,player_in_season_id,selling_price_tenths,purchase_price_tenths,transfer_time")
+      .eq("manager_season_id", managerSeason.id).order("transfer_time", { ascending: false }).limit(100))
+  ]);
+  const playerSeasonIds = [...new Set(transfers.flatMap(row => [row.player_out_season_id, row.player_in_season_id]).filter(Boolean))];
+  const players = playerSeasonIds.length
+    ? await checked<any[]>(db.from("player_seasons").select("id,fpl_player_id").in("id", playerSeasonIds))
+    : [];
+  const playerMap = new Map(players.map(row => [row.id, row.fpl_player_id]));
+  const b = await base();
+  const name = (id: number | undefined) => id ? playerCard(b.elements.find(player => player.id === id) as Player, b) : null;
+  const actualTransfers = transfers.map(row => ({
+    gameweek: row.gameweek,
+    transfer_time: row.transfer_time,
+    outgoing: name(playerMap.get(row.player_out_season_id)),
+    incoming: name(playerMap.get(row.player_in_season_id)),
+    selling_price_m: row.selling_price_tenths == null ? null : row.selling_price_tenths / 10,
+    purchase_price_m: row.purchase_price_tenths == null ? null : row.purchase_price_tenths / 10
+  }));
+  return { team_id: teamId, runs, actual_transfers: actualTransfers };
+}
+
+async function updateTransferDecision(userId: string, teamId: number, decisionId: string, status: string) {
+  if (!["kept", "rejected", "deferred", "made"].includes(status)) throw new Error("status must be kept, rejected, deferred or made.");
+  const db = getDb();
+  const manager = await checked<any>(db.from("managers").select("id")
+    .eq("owner_user_id", userId).eq("fpl_manager_id", teamId).maybeSingle());
+  if (!manager) throw new Error("The selected FPL team is not linked to this account.");
+  const managerSeason = await checked<any>(db.from("manager_seasons").select("id")
+    .eq("manager_id", manager.id).order("season_id", { ascending: false }).limit(1).maybeSingle());
+  if (!managerSeason) throw new Error("No synced manager season is available.");
+  const decision = await checked<any>(db.from("decisions").select("id,decision_run_id,rationale")
+    .eq("id", decisionId).maybeSingle());
+  if (!decision) throw new Error("Transfer decision was not found.");
+  const run = await checked<any>(db.from("decision_runs").select("id,manager_season_id")
+    .eq("id", decision.decision_run_id).maybeSingle());
+  if (!run || run.manager_season_id !== managerSeason.id) throw new Error("This decision does not belong to the selected FPL team.");
+  const rationale = { ...(decision.rationale ?? {}), manager_status: status, manager_status_updated_at: new Date().toISOString() };
+  await checked(db.from("decisions").update({
+    accepted: status === "kept" || status === "made",
+    actualised_at: status === "made" ? new Date().toISOString() : null,
+    rationale
+  }).eq("id", decisionId));
+  return { decision_id: decisionId, status, updated: true };
+}
+
 async function execute(name:string,a:any,userId?:string) {
   if (name === "get_my_team") {
     if (!userId) throw new Error("Authenticated account identity is unavailable.");
     return getMyTeam(userId, a.team_id);
+  }
+  if (name === "get_transfer_decision_history" || name === "update_transfer_decision") {
+    if (!userId) throw new Error("Sign in to access transfer decision history.");
+    if (!a.team_id) throw new Error("team_id is required.");
+    return name === "get_transfer_decision_history"
+      ? getTransferDecisionHistory(userId, a.team_id, a.limit)
+      : updateTransferDecision(userId, a.team_id, String(a.decision_id ?? ""), String(a.status ?? ""));
   }
   const b=await base();
   const all=b.elements;
@@ -908,6 +1022,34 @@ async function execute(name:string,a:any,userId?:string) {
           reason: "Configured public RSS feeds returned no recent community evidence."
         });
       }
+      const recommendedWatchlist = [
+        ...transferSuggestions.map((item: any) => ({
+          player: item.incoming, outgoing: item.outgoing, source: "Recommended transfer",
+          score_gain: item.score_gain, urgency: item.urgency, action: item.action,
+          price_m: item.incoming.price_m, reason: `Best affordable same-position replacement for ${item.outgoing.name}; ${item.urgency.replaceAll("_", " ")}.`,
+          target_fixtures: item.target_fixtures
+        })),
+        ...differentialRecommendations.map((item: any) => ({
+          player: item.incoming.player, outgoing: item.outgoing.player, source: "Differential watch",
+          score_gain: item.score_gain, urgency: "monitor", action: "monitor",
+          price_m: item.price_m, reason: item.reason, target_fixtures: item.target_fixtures
+        }))
+      ].filter((item: any, index: number, rows: any[]) =>
+        rows.findIndex((candidate: any) => candidate.player.id === item.player.id) === index
+      ).slice(0, 12);
+      let decisionRunId: string | null = null;
+      try {
+        decisionRunId = await saveTransferDecisionRun(userId, a.team_id, event, transferSuggestions, {
+          bank_m: Number.isFinite(plannerBankTenths) ? plannerBankTenths / 10 : null,
+          free_transfers: freeTransfers,
+          rank: entry.summary_overall_rank ?? null,
+          overall_points: entry.summary_overall_points ?? null,
+          horizon_gameweeks: horizonEvents.map(gameweek => gameweek.id),
+          score_method: "Relative multi-gameweek player score; not a points forecast."
+        });
+      } catch (error) {
+        console.error("Unable to save transfer decision history", error);
+      }
       const describedById = new Map(players.map(player => [player.id, describe(player)]));
       const savedCaptainPick = result.picks.find((pick: any) => pick.is_captain);
       const savedCaptain = savedCaptainPick
@@ -932,6 +1074,8 @@ async function execute(name:string,a:any,userId?:string) {
         },
         starting_xi: selection.lineup.map(player => describedById.get(player.id)),
         bench: selection.bench.map(player => describedById.get(player.id)),
+        decision_run_id: decisionRunId,
+        recommended_watchlist: recommendedWatchlist,
         transfers: {
           suggestions: transferSuggestions,
           free_transfers: freeTransfers,
