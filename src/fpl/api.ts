@@ -10,9 +10,9 @@ async function cachedBootstrap(): Promise<any | null> {
     const season = await checked<any>(db.from("seasons").select("id").eq("is_current", true).limit(1).maybeSingle());
     if (!season) return null;
     const [teams, playerSeasons, fixtureRows] = await Promise.all([
-      checked<any[]>(db.from("teams").select("id,fpl_team_id,name,short_name").eq("season_id", season.id)),
+      checked<any[]>(db.from("teams").select("*").eq("season_id", season.id)),
       checked<any[]>(db.from("player_seasons").select("*").eq("season_id", season.id)),
-      checked<any[]>(db.from("fixtures").select("gameweek,finished").eq("season_id", season.id))
+      checked<any[]>(db.from("fixtures").select("*").eq("season_id", season.id))
     ]);
     const playerIds = [...new Set(playerSeasons.map(player => player.player_id))];
     const players = playerIds.length
@@ -63,12 +63,20 @@ async function cachedBootstrap(): Promise<any | null> {
       };
     });
     return {
-      events: [...new Set(fixtureRows.map(fixture => fixture.gameweek).filter((gameweek): gameweek is number => Number.isInteger(gameweek)))].sort((left, right) => left - right).map(gameweek => ({
-        id: gameweek,
-        finished: fixtureRows.filter(fixture => fixture.gameweek === gameweek).every(fixture => fixture.finished),
-        is_current: false,
-        is_next: false
-      })),
+      events: (() => {
+        const gameweeks = [...new Set(fixtureRows.map(fixture => Number(fixture.gameweek)).filter(Number.isInteger))]
+          .sort((left, right) => left - right);
+        const now = Date.now();
+        const eventRows = gameweeks.map(gameweek => {
+          const matches = fixtureRows.filter(fixture => Number(fixture.gameweek) === gameweek);
+          const finished = matches.length > 0 && matches.every(fixture => Boolean(fixture.finished));
+          const started = matches.some(fixture => fixture.kickoff_time && new Date(fixture.kickoff_time).getTime() <= now);
+          return { id: gameweek, finished, is_current: started && !finished, is_next: false };
+        });
+        const next = eventRows.find(event => !event.finished);
+        if (next) next.is_next = !next.is_current;
+        return eventRows;
+      })(),
       teams: teams.map(team => ({
         id: team.fpl_team_id,
         name: team.name,
@@ -81,10 +89,10 @@ async function cachedBootstrap(): Promise<any | null> {
         strength_defence_away: team.strength_defence_away ?? 3
       })),
       elements,
-      element_types: []
+      element_types: [1,2,3,4].map(id => ({ id, singular_name: ["","Goalkeeper","Defender","Midfielder","Forward"][id], singular_name_short: ["","GKP","DEF","MID","FWD"][id] }))
     };
-  } catch {
-    return null;
+  } catch (error) {
+    throw new Error(`Could not build the cached FPL bootstrap from synced Cortex data: ${error instanceof Error ? error.message : "unknown database error"}`);
   }
 }
 
@@ -95,7 +103,7 @@ async function cachedFixtures(): Promise<any[] | null> {
     const season = await checked<any>(db.from("seasons").select("id").eq("is_current", true).limit(1).maybeSingle());
     if (!season) return null;
     const [teams, fixtures] = await Promise.all([
-      checked<any[]>(db.from("teams").select("id,fpl_team_id").eq("season_id", season.id)),
+      checked<any[]>(db.from("teams").select("*").eq("season_id", season.id)),
       checked<any[]>(db.from("fixtures").select("*").eq("season_id", season.id))
     ]);
     const teamById = new Map(teams.map(team => [team.id, team.fpl_team_id]));
@@ -111,8 +119,8 @@ async function cachedFixtures(): Promise<any[] | null> {
       team_h_score: fixture.team_h_score,
       team_a_score: fixture.team_a_score
     })).filter(fixture => fixture.team_h && fixture.team_a);
-  } catch {
-    return null;
+  } catch (error) {
+    throw new Error(`Could not build cached FPL fixtures from synced Cortex data: ${error instanceof Error ? error.message : "unknown database error"}`);
   }
 }
 
@@ -152,13 +160,18 @@ export async function fplGet<T>(path: string): Promise<T> {
         }
         if (!response.ok) {
           if (response.status === 403 && ["bootstrap-static/", "fixtures/"].includes(path.replace(/^\//, ""))) {
-            const fallback = path.replace(/^\//, "") === "fixtures/"
-              ? await cachedFixtures()
-              : await cachedBootstrap();
-            if (fallback) {
-              memoryCache.set(url, { value: fallback, expiresAt: Date.now() + 30_000 });
-              outcome = "cached_fallback";
-              return fallback as T;
+            try {
+              const fallback = path.replace(/^\//, "") === "fixtures/"
+                ? await cachedFixtures()
+                : await cachedBootstrap();
+              if (fallback) {
+                memoryCache.set(url, { value: fallback, expiresAt: Date.now() + 5 * 60_000 });
+                outcome = "cached_fallback";
+                return fallback as T;
+              }
+              throw new Error("No synced FPL cache is available for this endpoint.");
+            } catch (fallbackError) {
+              throw new Error(`FPL API HTTP 403 for ${path}; synced-data fallback failed: ${fallbackError instanceof Error ? fallbackError.message : "unknown fallback error"}`);
             }
           }
           throw new FplApiError(response.status, path);
