@@ -442,8 +442,8 @@ function startApp(root: HTMLDivElement) {
   let playerDirectoryPage = 1;
   let playerSortField = "points";
   let playerSortDirection: "asc" | "desc" = "desc";
-  let setPieceSortField = "player";
-  let setPieceSortDirection: "asc" | "desc" = "asc";
+  let setPieceSortField = "recommendation";
+  let setPieceSortDirection: "asc" | "desc" = "desc";
   let latestSetPieceReport: z.infer<typeof setPieceReportSchema> | null = null;
   let latestInjuryReport: z.infer<typeof injuryReportSchema> | null = null;
   let leagueInjuryPage = 1;
@@ -453,7 +453,6 @@ function startApp(root: HTMLDivElement) {
     : "overview";
   let mcpRequestId = 0;
   let mcpProtocolVersion: string | null = null;
-  let fplTrendOpen = false;
   let fplTrendLoadedManagerId: number | null = null;
   let fplTrendRequestVersion = 0;
   let fplTrendRefreshTimer: number | null = null;
@@ -898,6 +897,11 @@ function startApp(root: HTMLDivElement) {
       if (requestVersion !== fplTrendRequestVersion || managerId !== selectedManagerId) return;
       fplTrendLoadedManagerId = managerId;
       renderFplTrend(response.data);
+      if (fplTrendRefreshTimer === null) {
+        fplTrendRefreshTimer = window.setInterval(() => {
+          if (selectedManagerId !== null) void loadFplTrend();
+        }, 60_000);
+      }
     } catch (errorValue) {
       if (requestVersion !== fplTrendRequestVersion || managerId !== selectedManagerId) return;
       if (loading) loading.hidden = true;
@@ -914,25 +918,6 @@ function startApp(root: HTMLDivElement) {
         retry.addEventListener("click", () => void loadFplTrend());
         error.append(" ", retry);
       }
-    }
-  };
-
-  const toggleFplTrend = () => {
-    fplTrendOpen = !fplTrendOpen;
-    const button = document.getElementById("fpl-trend-toggle");
-    const panel = document.getElementById("fpl-trend-panel");
-    if (button) button.setAttribute("aria-expanded", String(fplTrendOpen));
-    if (panel) panel.hidden = !fplTrendOpen;
-    if (fplTrendOpen) {
-      if (selectedManagerId !== null && fplTrendLoadedManagerId !== selectedManagerId) void loadFplTrend();
-      if (fplTrendRefreshTimer === null) {
-        fplTrendRefreshTimer = window.setInterval(() => {
-          if (fplTrendOpen && selectedManagerId !== null) void loadFplTrend();
-        }, 60_000);
-      }
-    } else if (fplTrendRefreshTimer !== null) {
-      window.clearInterval(fplTrendRefreshTimer);
-      fplTrendRefreshTimer = null;
     }
   };
 
@@ -1006,25 +991,22 @@ function startApp(root: HTMLDivElement) {
                     </form>
                     <p id="manager-notice" class="notice" role="status" aria-live="polite"></p>
                   </section>
+                  <section class="content-card fpl-trend-widget">
+                    <div class="card-heading"><div><p class="eyebrow">SEASON PERFORMANCE</p><h3>FPL trend</h3></div></div>
+                    <div id="fpl-trend-panel" class="fpl-trend-panel" aria-live="polite">
+                      <div id="fpl-trend-loading" class="fpl-trend-loading">Loading your FPL history…</div>
+                      <div id="fpl-trend-error" class="fpl-trend-error" role="alert" hidden></div>
+                      <div id="fpl-trend-content" hidden>
+                        <div id="fpl-trend-chart" class="fpl-trend-chart-wrap"></div>
+                      </div>
+                    </div>
+                  </section>
                   <div class="stat-grid">
                     <article class="stat-card"><span class="stat-label">Present gameweek</span><strong id="stat-points">—</strong><span id="stat-gameweek" class="stat-footnote">Current FPL gameweek</span></article>
                     <article class="stat-card"><span class="stat-label">Overall points</span><strong id="stat-overall-points">—</strong><span class="stat-footnote">Season total</span></article>
                     <article class="stat-card"><span class="stat-label">Overall rank</span><strong><span id="stat-rank">—</span><span id="stat-rank-trend" class="rank-trend" aria-hidden="true"></span></strong></article>
                     <article class="stat-card"><span class="stat-label">Team value</span><strong id="stat-value">—</strong><span id="stat-bank" class="stat-footnote">Bank —</span></article>
                   </div>
-                  <section class="fpl-trend-widget">
-                    <button id="fpl-trend-toggle" class="fpl-trend-trigger" type="button" aria-expanded="false" aria-controls="fpl-trend-panel">
-                      <span class="fpl-trend-trigger-label"><span class="fpl-trend-trigger-mark">↗</span> FPL trend</span>
-                      <span class="fpl-trend-trigger-chevron" aria-hidden="true">⌄</span>
-                    </button>
-                    <section id="fpl-trend-panel" class="fpl-trend-panel" hidden aria-live="polite">
-                      <div id="fpl-trend-loading" class="fpl-trend-loading" hidden>Loading your FPL history…</div>
-                      <div id="fpl-trend-error" class="fpl-trend-error" role="alert" hidden></div>
-                      <div id="fpl-trend-content" hidden>
-                        <div id="fpl-trend-chart" class="fpl-trend-chart-wrap"></div>
-                      </div>
-                    </section>
-                  </section>
                   <div class="content-grid">
                     <section class="content-card">
                       <div class="card-heading"><div><p class="eyebrow">LATEST SNAPSHOT</p><h3>Squad</h3></div><span id="snapshot-time" class="muted small"></span></div>
@@ -1227,7 +1209,6 @@ function startApp(root: HTMLDivElement) {
     document.getElementById("theme-toggle")?.addEventListener("click", () => {
       applyTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
     });
-    document.getElementById("fpl-trend-toggle")?.addEventListener("click", toggleFplTrend);
     const managerSelect = document.getElementById("manager-select");
     managerSelect?.addEventListener("change", event => {
       const target = event.currentTarget;
@@ -1246,7 +1227,7 @@ function startApp(root: HTMLDivElement) {
       if (trendContent) trendContent.hidden = true;
       if (trendError) trendError.hidden = true;
       if (trendLoading) trendLoading.hidden = true;
-      if (fplTrendOpen) void loadFplTrend();
+      void loadFplTrend();
       gameweekPlan = null;
       gameweekPlanPromise = null;
       transferLabSquad = null;
@@ -1435,6 +1416,7 @@ function startApp(root: HTMLDivElement) {
       }
       select.value = String(selectedManagerId);
       await loadSelectedManager();
+      void loadFplTrend();
       return true;
     } catch (error) {
       setNotice("manager-notice", error instanceof Error ? error.message : "Unable to load linked teams.", "error");
@@ -2290,7 +2272,12 @@ function startApp(root: HTMLDivElement) {
     const body = document.getElementById("set-pieces-body");
     if (!(body instanceof HTMLTableSectionElement)) return;
     body.replaceChildren();
+    const recommendationScore = (entry: z.infer<typeof setPieceReportSchema>["players"][number]) =>
+      (entry.penalties_order === null ? 0 : 6 / Math.max(1, entry.penalties_order)) +
+      (entry.corners_and_indirect_freekicks_order === null ? 0 : 3 / Math.max(1, entry.corners_and_indirect_freekicks_order)) +
+      (entry.direct_freekicks_order === null ? 0 : 2 / Math.max(1, entry.direct_freekicks_order));
     const fieldValue = (entry: z.infer<typeof setPieceReportSchema>["players"][number]) => {
+      if (setPieceSortField === "recommendation") return recommendationScore(entry);
       if (setPieceSortField === "player") return entry.name;
       if (setPieceSortField === "club") return entry.team ?? "";
       if (setPieceSortField === "penalties") return entry.penalties_order ?? 99;
@@ -2301,7 +2288,13 @@ function startApp(root: HTMLDivElement) {
       const a = fieldValue(left);
       const b = fieldValue(right);
       const result = typeof a === "number" && typeof b === "number" ? a - b : String(a).localeCompare(String(b));
-      return setPieceSortDirection === "asc" ? result : -result;
+      if (result !== 0) return setPieceSortDirection === "asc" ? result : -result;
+      const leftOrders = [left.penalties_order ?? 99, left.corners_and_indirect_freekicks_order ?? 99, left.direct_freekicks_order ?? 99];
+      const rightOrders = [right.penalties_order ?? 99, right.corners_and_indirect_freekicks_order ?? 99, right.direct_freekicks_order ?? 99];
+      for (let index = 0; index < leftOrders.length; index += 1) {
+        if (leftOrders[index] !== rightOrders[index]) return leftOrders[index] - rightOrders[index];
+      }
+      return left.name.localeCompare(right.name);
     });
     const entries = sortedEntries.slice((setPiecePage - 1) * 20, setPiecePage * 20);
     for (const entry of entries) {
