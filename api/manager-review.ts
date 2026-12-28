@@ -34,8 +34,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const selected=(picks.picks??[]).map((pick:any)=>({id:Number(pick.element),position:Number(pick.position),multiplier:Number(pick.multiplier??0),captain:Boolean(pick.is_captain),vice:Boolean(pick.is_vice_captain),points:liveById.get(Number(pick.element))??0}));
       const actualXi=selected.filter(p=>p.multiplier>0).reduce((sum,p)=>sum+p.points*p.multiplier,0);
       const captain=selected.find(p=>p.captain);
-      const bestOwned=selected.reduce((best,p)=>p.points>best.points?p:best,selected[0]??{points:0,id:0});
-      const benchPoints=selected.filter(p=>p.position>11).reduce((sum,p)=>sum+p.points,0);
+      const captainEligible=selected.filter(p=>p.position<=11);\n      const bestOwned=captainEligible.reduce((best,p)=>p.points>best.points?p:best,captainEligible[0]??{points:0,id:0});
+      const benchPoints=selected.filter(p=>p.position>11&&p.multiplier===0).reduce((sum,p)=>sum+p.points,0);
       const captainGap=captain?Math.max(0,bestOwned.points-captain.points):0;
       const notes:string[]=[];
       if(benchPoints>=8)notes.push(`${benchPoints} points were left on the bench before automatic substitutions.`);
