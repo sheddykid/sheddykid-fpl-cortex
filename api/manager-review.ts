@@ -1,6 +1,7 @@
 import type { VercelRequest, VercelResponse } from "../src/vercel-types.js";
 import { authenticateBearer } from "../src/fpl/auth.js";
 import { checked, getDb } from "../src/fpl/db.js";
+import { fplGet } from "../src/fpl/api.js";
 
 export const config = { maxDuration: 60 };
 const API = "https://fantasy.premierleague.com/api";
@@ -15,21 +16,22 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if(!Number.isSafeInteger(managerId)||managerId<=0) return res.status(400).json({error:"A valid FPL team ID is required."});
     const linked=await checked<any>(getDb().from("managers").select("fpl_manager_id").eq("fpl_manager_id",managerId).eq("owner_user_id",identity.userId).maybeSingle());
     if(!linked)return res.status(403).json({error:"That FPL team is not linked to this account."});
-    const [bootstrapResponse,historyResponse]=await Promise.all([
-      fetch(API+"/bootstrap-static/",{headers,cache:"no-store"}),
-      fetch(API+"/entry/"+managerId+"/history/",{headers,cache:"no-store"})
+    const [bootstrap,history]=await Promise.all([
+      fplGet<any>("bootstrap-static/"),
+      fplGet<any>("entry/"+managerId+"/history/")
     ]);
-    if(!bootstrapResponse.ok||!historyResponse.ok)return res.status(502).json({error:"Official FPL review data is temporarily unavailable."});
-    const [bootstrap,history]=await Promise.all([bootstrapResponse.json(),historyResponse.json()]);
     const finished=(bootstrap.events??[]).filter((event:any)=>event.finished).map((event:any)=>Number(event.id));
     const weeks=(history.current??[]).filter((week:any)=>finished.includes(Number(week.event))).sort((a:any,b:any)=>Number(a.event)-Number(b.event)).slice(-1);
     const reviews=await Promise.all(weeks.map(async(week:any)=>{
-      const [picksResponse,liveResponse]=await Promise.all([
-        fetch(API+`/entry/${managerId}/event/${week.event}/picks/`,{headers,cache:"no-store"}),
-        fetch(API+`/event/${week.event}/live/`,{headers,cache:"no-store"})
-      ]);
-      if(!picksResponse.ok||!liveResponse.ok)return {gameweek:week.event,available:false,points:week.points,notes:["Official picks or live match data is not available yet."]};
-      const [picks,live]=await Promise.all([picksResponse.json(),liveResponse.json()]);
+      let picks:any,live:any;
+      try {
+        [picks,live]=await Promise.all([
+          fplGet<any>(`entry/${managerId}/event/${week.event}/picks/`),
+          fplGet<any>(`event/${week.event}/live/`)
+        ]);
+      } catch {
+        return {gameweek:week.event,available:false,points:week.points,notes:["Official picks or live match data is not available yet."]};
+      }
       const liveById=new Map((live.elements??[]).map((item:any)=>[Number(item.id),Number(item.stats?.total_points??0)]));
       type SelectedPick={id:number;position:number;multiplier:number;captain:boolean;vice:boolean;points:number};
       const selected:SelectedPick[]=(picks.picks??[]).map((pick:any)=>({id:Number(pick.element),position:Number(pick.position),multiplier:Number(pick.multiplier??0),captain:Boolean(pick.is_captain),vice:Boolean(pick.is_vice_captain),points:liveById.get(Number(pick.element))??0}));
