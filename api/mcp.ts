@@ -131,6 +131,7 @@ const common = z.object({
 const definitions: Array<{name:string; title:string; description:string}> = [
   {name:"list_players",title:"Player catalogue",description:"Search and paginate the current FPL player pool with position, club, availability, set-piece, form and price filters."},
   {name:"get_player_analysis",title:"Player analysis",description:"Complete player statistics and evidence-based evaluation. Supply player_id."},
+  {name:"get_player_fit",title:"Team-relative player rating",description:"Rate an external player out of 10 against same-position peers and the linked manager squad using 25 official FPL indicators. Return similar players. Supply team_id and player_id."},
   {name:"compare_players",title:"Compare players",description:"Compare two or more players across output, minutes, underlying data, price and availability. Supply player_ids."},
   {name:"get_player_form",title:"Player form",description:"Analyse recent match-by-match performances. Supply player_id."},
   {name:"get_opponent_history",title:"Opponent history",description:"Player performance against a specified opponent/team. Supply player_id and team_id (opponent)."},
@@ -514,6 +515,43 @@ async function execute(name:string,a:any,userId?:string) {
         total,
         total_pages: totalPages
       };
+    }
+    case "get_player_fit": {
+      if (!a.player_id || !a.team_id) throw new Error("Supply both team_id and player_id.");
+      const target = find(a.player_id);
+      const squad = await managerSquad();
+      const summary = await get<any>("element-summary/" + target.id + "/");
+      const peers = all.filter(candidate => candidate.element_type === target.element_type);
+      const metrics = [
+        ["points_per_game",1,false],["total_points",0.8,false],["form",1,false],["minutes",0.8,false],["starts",0.7,false],
+        ["goals_scored",0.8,false],["assists",0.7,false],["expected_goals",0.8,false],["expected_assists",0.7,false],
+        ["expected_goal_involvements",0.9,false],["clean_sheets",0.6,false],["bonus",0.6,false],["bps",0.5,false],
+        ["ict_index",0.5,false],["influence",0.4,false],["creativity",0.4,false],["threat",0.5,false],
+        ["expected_goals_conceded",0.35,true],["saves",0.35,false],["tackles",0.35,false],["recoveries",0.35,false],
+        ["clearances_blocks_interceptions",0.35,false],["yellow_cards",0.25,true],["red_cards",0.3,true],["availability",1,false]
+      ] as const;
+      const value = (p:any,key:string) => key === "availability" ? availabilityProbability(p)*100 : num(p[key]);
+      const pct = (p:any,key:string,inverse:boolean) => {
+        const values = peers.map(peer=>value(peer,key)).filter(Number.isFinite);
+        const v=value(p,key); const rank=(values.filter(x=>x<v).length+values.filter(x=>x===v).length*0.5)/Math.max(1,values.length)*100;
+        return inverse ? 100-rank : rank;
+      };
+      const score = (p:any) => { const weight=metrics.reduce((sum,m)=>sum+m[1],0); return metrics.reduce((sum,m)=>sum+pct(p,m[0],m[2])*m[1],0)/weight/10; };
+      const owned = squad.players.some(p=>p.id===target.id);
+      const samePositionSquad=squad.players.filter(p=>p.element_type===target.element_type);
+      const incumbent=samePositionSquad.slice().sort((x,y)=>score(x)-score(y))[0] ?? null;
+      const history=(summary.history ?? []); const recent=history.slice(-5); const previous=history.slice(-10,-5);
+      const recentMinutes=recent.reduce((sum:number,row:any)=>sum+num(row.minutes),0);
+      const previousMinutes=previous.reduce((sum:number,row:any)=>sum+num(row.minutes),0);
+      const returned=target.status==="a" && previousMinutes<=90 && recentMinutes>=90 && recentMinutes>previousMinutes;
+      const similarity=(p:any) => { const weight=metrics.reduce((sum,m)=>sum+m[1],0); const distance=metrics.reduce((sum,m)=>sum+Math.abs(pct(target,m[0],m[2])-pct(p,m[0],m[2]))*m[1],0)/weight; return Math.max(0,Math.round(100-distance)); };
+      const similar=peers.filter(p=>p.id!==target.id).map(p=>({player:playerCard(p,b),similarity:similarity(p)})).sort((x,y)=>y.similarity-x.similarity).slice(0,5);
+      const currentScore=incumbent ? score(incumbent) : null; const targetScore=score(target);
+      return { player:playerCard(target,b), rating:owned?null:Math.round(targetScore*10*10)/10, rating_out_of:10, already_in_squad:owned,
+        comparison:{position:pos(target.element_type),peer_pool_size:peers.length,squad_position_count:samePositionSquad.length,weakest_current_player:incumbent?playerCard(incumbent,b):null,weakest_current_player_score:currentScore===null?null:Math.round(currentScore*10*10)/10,score_difference:currentScore===null?null:Math.round((targetScore-currentScore)*100)/100,verdict:owned?"already_owned":!incumbent?"no_position_benchmark":targetScore-currentScore>=0.5?"stronger_option":targetScore-currentScore>=0.15?"marginal_upgrade":targetScore-currentScore> -0.15?"similar_level":"not_an_upgrade"},
+        metric_breakdown:metrics.map(m=>({metric:m[0],percentile:Math.round(pct(target,m[0],m[2])),weight:m[1]})),similar_players:similar,
+        injury_return_signal:{returned_from_injury:returned,recent_minutes:recentMinutes,previous_five_minutes:previousMinutes,availability_probability:availabilityProbability(target)},
+        gameweek:squad.event,squad_gameweek:squad.squadGameweek,methodology:"Weighted same-position percentile composite using 25 official FPL season, underlying, defensive, discipline and availability indicators. This is a relative scouting score, not a points forecast." };
     }
     case "get_player_analysis": {
       if(!a.player_id) throw new Error("player_id is required");
