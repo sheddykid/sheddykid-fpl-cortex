@@ -12,6 +12,9 @@ The app uses Supabase Auth and stores its football data in the `fpl_cortex` sche
 - **Transfer Lab** — select a player from the squad, compare a same-position replacement, account for the available budget, and test chip options before making changes in FPL.
 - **Fixtures & Teams** — official FPL fixture difficulty, home/away context, and upcoming fixture runs.
 - **Rank & Chips**, **Injury Watch**, **Set Pieces**, and **Player Form** — separate views for squad strategy and supporting evidence.
+- **Performance Review** — recent gameweek points, bench points, transfer hit costs, and overall-rank movement from the available manager history.
+- **Watchlist** — track up to 15 players and compare price, form, and availability changes when refreshed. The watchlist is stored in the current browser and device.
+- **Data Confidence** — manager-sync, squad-snapshot, and injury-monitor freshness labels with clear limitations.
 - Responsive navigation, dark and light themes, and mobile layouts.
 - An MCP endpoint with tools for player analysis, team planning, fixtures, transfers, availability, set pieces, rank context, and more.
 - Authenticated manager linking and a 15-minute scheduled refresh of linked teams.
@@ -142,7 +145,7 @@ Public player and fixture analysis uses the official FPL API. `get_my_team` and 
 
 ## Local development
 
-Requires Node.js 22 or later and the Vercel CLI. Install dependencies and configure the environment variables above before starting the full app.
+Requires Node.js 22.x and the Vercel CLI. Install dependencies and configure the environment variables above before starting the full app.
 
 ```bash
 npm install
