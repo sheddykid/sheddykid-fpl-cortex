@@ -14,7 +14,7 @@ The app uses Supabase Auth and stores its football data in the `fpl_cortex` sche
 - **Rank & Chips**, **Injury Watch**, **Set Pieces**, and **Player Form** — separate views for squad strategy and supporting evidence.
 - Responsive navigation, dark and light themes, and mobile layouts.
 - An MCP endpoint with tools for player analysis, team planning, fixtures, transfers, availability, set pieces, rank context, and more.
-- Authenticated manager linking and daily scheduled refresh of linked teams.
+- Authenticated manager linking and a 15-minute scheduled refresh of linked teams.
 
 ## Recommendation method and limitations
 
@@ -29,7 +29,7 @@ The official FPL API is the primary data source. Availability can lag press conf
 ## Architecture
 
 - **Web app:** Vite, TypeScript, and Supabase Auth.
-- **Server/API:** Vercel Functions, including `/api/managers`, `/api/mcp`, and `/api/sync`.
+- **Server/API:** Vercel Functions, including `/api/managers`, `/api/mcp`, `/api/refresh` (scheduled refresh), and `/api/sync` (manual sync).
 - **Data:** Supabase `fpl_cortex` schema. Server-side service-role access is used for ingestion and owner-scoped application queries; browser clients do not access FPL tables directly.
 - **MCP authentication:** Supabase Auth bearer tokens, with Supabase OAuth authorization support for compatible MCP clients.
 - **Migrations:** `supabase/migrations/` contains the reproducible schema baseline and manager ownership functions.
@@ -91,7 +91,7 @@ OAuth clients should use PKCE and request only the access needed for the FPL Cor
 
 ## Scheduled and manual data sync
 
-A Vercel Cron job calls `GET /api/sync` daily at 05:00 UTC. It authenticates with `CRON_SECRET` and refreshes each manager linked to a Supabase user. Managers are synced sequentially; the response reports individual failures.
+A Vercel Cron job calls `GET /api/refresh` every 15 minutes (`*/15 * * * *`). Vercel supplies the `CRON_SECRET` bearer token. The route refreshes the current FPL bootstrap data and records injury-availability changes; it does not perform a full sequential manager sync. The schedule may be subject to Vercel plan limits and execution jitter.
 
 For a manual sync, send:
 
@@ -160,5 +160,5 @@ npm run dev
 - Manager and MCP routes validate Supabase Auth bearer tokens.
 - RLS is enabled on FPL Cortex tables, and direct `anon`/`authenticated` table grants are not used by the app.
 - Manager ownership is claimed through a `service_role`-only database function that prevents reassignment to another user.
-- All FPL tables and migrations are scoped to `fpl_cortex`; Geolens tables and shared Auth settings are separate.
+- All FPL tables and migrations are scoped to `fpl_cortex`; the app uses the Supabase project's shared Auth service but keeps FPL data isolated in its own schema.
 - No FPL account password is requested, transmitted, or stored.
