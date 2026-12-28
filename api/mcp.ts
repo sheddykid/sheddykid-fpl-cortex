@@ -699,8 +699,15 @@ async function execute(name:string,a:any,userId?:string) {
       const transferSuggestions = Number.isFinite(plannerBankTenths)
         ? result.picks.flatMap((pick: any) => {
           const outgoing = find(pick.element);
-          const sellingTenths = Number(pick.selling_price
-            ?? sellingPriceTenths(Number(pick.purchase_price ?? outgoing.now_cost), outgoing.now_cost));
+          const suppliedSellingPrice = pick.selling_price;
+          const purchasePrice = pick.purchase_price;
+          // Public FPL picks do not expose prices for every manager. Never substitute
+          // market price for purchase price: omit this option unless a real cost is known.
+          if (suppliedSellingPrice == null && purchasePrice == null) return [];
+          const sellingTenths = suppliedSellingPrice != null
+            ? Number(suppliedSellingPrice)
+            : sellingPriceTenths(Number(purchasePrice), outgoing.now_cost);
+          if (!Number.isFinite(sellingTenths)) return [];
           const budgetTenths = sellingTenths + plannerBankTenths;
           const outgoingHorizonScore = horizonScoreFor(outgoing);
           const outgoingAvailability = availabilityProbability(outgoing);
@@ -964,7 +971,11 @@ async function execute(name:string,a:any,userId?:string) {
       }
       const recommendations = result.picks.flatMap((pick: any) => {
         const outgoing = find(pick.element);
-        const sellingPrice = Number(pick.selling_price ?? outgoing.now_cost);
+        if (pick.selling_price == null && pick.purchase_price == null) return [];
+        const sellingPrice = pick.selling_price != null
+          ? Number(pick.selling_price)
+          : sellingPriceTenths(Number(pick.purchase_price), outgoing.now_cost);
+        if (!Number.isFinite(sellingPrice)) return [];
         const budget = sellingPrice + bankTenths;
         const target = all
           .filter(player => !selected.has(player.id)
