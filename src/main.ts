@@ -1133,16 +1133,7 @@ function startApp(root: HTMLDivElement) {
                     </form>
                     <p id="manager-notice" class="notice" role="status" aria-live="polite"></p>
                   </section>
-                  <section class="content-card fpl-trend-widget">
-                    <div class="card-heading"><div><p class="eyebrow">SEASON PERFORMANCE</p><h3>FPL trend</h3></div></div>
-                    <div id="fpl-trend-panel" class="fpl-trend-panel" aria-live="polite">
-                      <div id="fpl-trend-loading" class="fpl-trend-loading">Loading your FPL history…</div>
-                      <div id="fpl-trend-error" class="fpl-trend-error" role="alert" hidden></div>
-                      <div id="fpl-trend-content" hidden>
-                        <div id="fpl-trend-chart" class="fpl-trend-chart-wrap"></div>
-                      </div>
-                    </div>
-                  </section>
+                  
                   <div class="stat-grid">
                     <article class="stat-card"><span class="stat-label">Present gameweek</span><strong id="stat-points">—</strong><span id="stat-gameweek" class="stat-footnote">Current FPL gameweek</span></article>
                     <article class="stat-card"><span class="stat-label">Overall points</span><strong id="stat-overall-points">—</strong><span class="stat-footnote">Season total</span></article>
@@ -1334,28 +1325,19 @@ function startApp(root: HTMLDivElement) {
                   </section>
                 </section>
 
-                <section id="page-view-performance" class="page-view" hidden>
-                  <section class="content-card page-card">
-                    <div class="card-heading"><div><p class="eyebrow">RECENT RETURNS</p><h3>Gameweek points</h3></div><span id="performance-sample-note" class="muted small"></span></div>
-                    <div id="performance-chart" class="performance-chart" aria-label="Points by gameweek"></div>
+                <section class="content-card fpl-trend-widget">
+                    <div class="card-heading"><div><p class="eyebrow">SEASON PERFORMANCE</p><h3>FPL trend</h3></div></div>
+                    <div id="fpl-trend-panel" class="fpl-trend-panel" aria-live="polite">
+                      <div id="fpl-trend-loading" class="fpl-trend-loading">Loading your FPL history…</div>
+                      <div id="fpl-trend-error" class="fpl-trend-error" role="alert" hidden></div>
+                      <div id="fpl-trend-content" hidden>
+                        <div id="fpl-trend-chart" class="fpl-trend-chart-wrap"></div>
+                      </div>
+                    </div>
                   </section>
-                  <section class="content-card page-card">
-                    <div class="card-heading"><div><p class="eyebrow">RECENT RETURNS</p><h3>Gameweek points</h3></div><span id="performance-sample-note" class="muted small"></span></div>
-                    <div id="performance-chart" class="performance-chart" aria-label="Points by gameweek"></div>
-                  </section>
-                  <div class="stat-grid">
-                    <article class="stat-card"><span class="stat-label">Gameweeks reviewed</span><strong id="performance-weeks">—</strong><span class="stat-footnote">Latest available records</span></article>
-                    <article class="stat-card"><span class="stat-label">Average points</span><strong id="performance-average">—</strong><span class="stat-footnote">Per recorded gameweek</span></article>
-                    <article class="stat-card"><span class="stat-label">Bench points</span><strong id="performance-bench">—</strong><span class="stat-footnote">Points left on bench</span></article>
-                    <article class="stat-card"><span class="stat-label">Transfer hit cost</span><strong id="performance-hits">—</strong><span class="stat-footnote">Points deducted</span></article>
-                  </div>
-                  <section class="content-card page-card">
-                    <div class="card-heading"><div><p class="eyebrow">GAMEWEEK BREAKDOWN</p><h3>Results and rank movement</h3></div></div>
-                    <div class="table-wrap"><table><thead><tr><th>GW</th><th>Points</th><th>Bench</th><th>Transfers</th><th>Hit</th><th>Overall rank</th><th>Rank change*</th></tr></thead><tbody id="performance-body"></tbody></table></div>
-                    <p id="performance-rank-change" class="table-note"></p>
-                    <p class="table-note">*Positive rank change means your numerical overall rank improved. Bench points are shown for context and are not automatically points you would have earned by changing the XI.</p>
-                  </section>
-<section id="page-view-decision-history" class="page-view" hidden>
+<section id="page-view-performance" class="page-view" hidden>
+                  
+
                   <section class="content-card">
                     <div class="card-heading"><div><p class="eyebrow">RECOMMENDATION LOG</p><h3>Transfer recommendations</h3></div><span id="decision-history-count" class="muted small">—</span></div>
                     <p class="muted">Every saved planner run, including the outgoing player, recommended target, affordability, score difference, urgency and your recorded response.</p>
@@ -1371,7 +1353,24 @@ function startApp(root: HTMLDivElement) {
                     <p id="confidence-note" class="table-note"></p>
                   </section>
 
-                </section>
+                <section class="content-card page-card">
+                    <div class="card-heading"><div><p class="eyebrow">RECENT RETURNS</p><h3>Gameweek points</h3></div><span id="performance-sample-note" class="muted small"></span></div>
+                    <div id="performance-chart" class="performance-chart" aria-label="Points by gameweek"></div>
+                  </section>
+                  
+                  <div class="stat-grid">
+                    <article class="stat-card"><span class="stat-label">Gameweeks reviewed</span><strong id="performance-weeks">—</strong><span class="stat-footnote">Latest available records</span></article>
+                    <article class="stat-card"><span class="stat-label">Average points</span><strong id="performance-average">—</strong><span class="stat-footnote">Per recorded gameweek</span></article>
+                    <article class="stat-card"><span class="stat-label">Bench points</span><strong id="performance-bench">—</strong><span class="stat-footnote">Points left on bench</span></article>
+                    <article class="stat-card"><span class="stat-label">Transfer hit cost</span><strong id="performance-hits">—</strong><span class="stat-footnote">Points deducted</span></article>
+                  </div>
+                  <section class="content-card page-card">
+                    <div class="card-heading"><div><p class="eyebrow">GAMEWEEK BREAKDOWN</p><h3>Results and rank movement</h3></div></div>
+                    <div class="table-wrap"><table><thead><tr><th>GW</th><th>Points</th><th>Bench</th><th>Transfers</th><th>Hit</th><th>Overall rank</th><th>Rank change*</th></tr></thead><tbody id="performance-body"></tbody></table></div>
+                    <p id="performance-rank-change" class="table-note"></p>
+                    <p class="table-note">*Positive rank change means your numerical overall rank improved. Bench points are shown for context and are not automatically points you would have earned by changing the XI.</p>
+                  </section>
+</section>
 
                 <section id="page-view-watchlist" class="page-view" hidden>
                   <section class="content-card">
