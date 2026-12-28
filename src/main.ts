@@ -1502,7 +1502,16 @@ function startApp(root: HTMLDivElement) {
   };
 
   const setPageNotice = (message: string, kind: "info" | "success" | "error" = "info") => {
-    setNotice("page-status", message, kind);
+    const notice = document.getElementById("page-status");
+    if (!notice) return;
+    if (!message.trim()) {
+      notice.textContent = "";
+      notice.hidden = true;
+      return;
+    }
+    notice.hidden = false;
+    notice.textContent = message;
+    notice.className = `notice ${kind === "info" ? "notice-info" : kind === "success" ? "notice-success" : "notice-error"} page-status-quiet`;
   };
 
   const showPage = async (page: PageId) => {
@@ -1557,7 +1566,7 @@ function startApp(root: HTMLDivElement) {
         const plan = await getGameweekPlan();
         if (requestVersion !== pageRequestVersion) return;
         renderGameweekPlan(plan);
-        if (page === "planner") setPageNotice(`GW ${plan.gameweek} recommendations loaded.`, "success");
+        setPageNotice("");
       }
     } catch (error) {
       if (requestVersion !== pageRequestVersion) return;
