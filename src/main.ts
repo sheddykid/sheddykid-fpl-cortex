@@ -500,8 +500,6 @@ function startApp(root: HTMLDivElement) {
     const direction = nextValue > previousValue ? 1 : -1;
     const digitNodes: HTMLElement[] = [];
     const chars = formatted.split("");
-    const digitOffset = chars.filter(char => /[0-9]/.test(char)).length - nextDigits.length;
-
     for (let index = 0; index < chars.length; index += 1) {
       const char = chars[index];
       if (!/[0-9]/.test(char)) {
@@ -510,7 +508,8 @@ function startApp(root: HTMLDivElement) {
       }
       const digitIndex = chars.slice(0, index).filter(item => /[0-9]/.test(item)).length;
       const nextDigit = Number(char);
-      const previousDigit = Number(previousDigits[digitIndex - digitOffset] ?? char);
+      const previousIndex = digitIndex - (nextDigits.length - previousDigits.length);
+      const previousDigit = previousIndex < 0 ? 0 : Number(previousDigits[previousIndex] ?? char);
       const wrapper = document.createElement("span");
       wrapper.className = "odometer-digit";
       wrapper.setAttribute("aria-hidden", "true");
@@ -536,7 +535,6 @@ function startApp(root: HTMLDivElement) {
       element.append(wrapper);
     }
 
-    element.replaceChildren(...Array.from(element.childNodes));
     element.dataset.odometerValue = String(nextValue);
     element.setAttribute("aria-label", formatted);
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
