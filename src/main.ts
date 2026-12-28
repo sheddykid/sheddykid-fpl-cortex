@@ -2281,11 +2281,22 @@ function startApp(root: HTMLDivElement) {
       const injuryNote=document.createElement("p"); injuryNote.className="muted small"; injuryNote.textContent=response.injury_return_signal.returned_from_injury ? "Return-from-injury signal: available status and increasing recent minutes after a low-minute period." : "Current availability and recent minutes are included in the rating; recovery is only flagged when recent minutes support it.";
       const methodology=document.createElement("p"); methodology.className="muted small"; methodology.textContent=response.methodology;
       analysisBlock.append(analysisTitle,analysisText,injuryNote,methodology);
+      const metricBlock=document.createElement("div"); metricBlock.className="player-profile-analysis";
+      const metricHeading=document.createElement("p"); metricHeading.className="eyebrow"; metricHeading.textContent="25-INDICATOR SCORE BREAKDOWN";
+      metricBlock.append(metricHeading);
+      for(const metric of response.metric_breakdown){
+        const line=document.createElement("div"); line.className="player-fit-metric";
+        const label=document.createElement("span"); label.textContent=metric.metric.replaceAll("_"," ");
+        const value=document.createElement("strong"); value.textContent=metric.percentile+"/100";
+        const track=document.createElement("span"); track.className="player-fit-track";
+        const fill=document.createElement("span"); fill.style.width=metric.percentile+"%"; track.append(fill);
+        line.append(label,value,track); metricBlock.append(line);
+      }
       const similarBlock=document.createElement("div"); similarBlock.className="player-profile-analysis";
       const similarTitle=document.createElement("p"); similarTitle.className="eyebrow"; similarTitle.textContent="SIMILAR PLAYERS"; similarBlock.append(similarTitle);
       for(const item of response.similar_players){ const button=document.createElement("button"); button.type="button"; button.className="similar-player-option"; button.textContent=item.player.name+" · "+item.similarity+"% similar · £"+item.player.price_m.toFixed(1)+"m"; button.addEventListener("click",()=>void loadPlayerDetails(item.player.id)); similarBlock.append(button); }
       if(!response.similar_players.length) similarBlock.append(document.createTextNode("No comparable players found."));
-      profile.append(kicker, title, badges, headline, ratingPanel, statGrid, analysisBlock, similarBlock);
+      profile.append(kicker, title, badges, headline, ratingPanel, statGrid, analysisBlock, metricBlock, similarBlock);
       panel.append(profile);
     } catch (error) {
       panel.textContent = error instanceof Error ? error.message : "Unable to load player analysis.";
