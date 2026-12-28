@@ -503,11 +503,12 @@ function startApp(root: HTMLDivElement) {
     const nextDigits = Math.abs(nextValue).toLocaleString().replace(/[^0-9]/g, "");
     const direction = nextValue > previousValue ? 1 : -1;
     const digitNodes: HTMLElement[] = [];
+    const output = document.createDocumentFragment();
     const chars = formatted.split("");
     for (let index = 0; index < chars.length; index += 1) {
       const char = chars[index];
       if (!/[0-9]/.test(char)) {
-        element.append(document.createTextNode(char));
+        output.append(document.createTextNode(char));
         continue;
       }
       const digitIndex = chars.slice(0, index).filter(item => /[0-9]/.test(item)).length;
@@ -536,9 +537,12 @@ function startApp(root: HTMLDivElement) {
         wrapper.append(track);
         digitNodes.push(track);
       }
-      element.append(wrapper);
+      output.append(wrapper);
     }
 
+    // Replace the previous digit nodes on every update; appending caused the
+    // old and new ranks to appear concatenated after a live refresh.
+    element.replaceChildren(output);
     element.dataset.odometerValue = String(nextValue);
     element.setAttribute("aria-label", formatted);
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
