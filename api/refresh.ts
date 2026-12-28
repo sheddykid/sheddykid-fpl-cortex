@@ -57,10 +57,10 @@ async function recordInjuryChanges(bootstrap: Bootstrap, seasonId: string) {
 
   await checked(db.from("system_state").upsert({
     key,
-    value: { players: currentPlayers, recent_changes: changes.slice(0, 100), checked_at: now },
+    value: { players: currentPlayers, recent_changes: changes.slice(0, 100), checked_at: now, baseline_created_at: previousState?.value?.baseline_created_at ?? now },
     updated_at: now
   }, { onConflict: "key" }));
-  return { players_monitored: Object.keys(currentPlayers).length, changes_recorded: changes.length };
+  return { players_monitored: Object.keys(currentPlayers).length, recent_changes_retained: Math.min(changes.length, 100) };
 }
 
 async function refreshGlobalData() {
