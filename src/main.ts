@@ -238,6 +238,11 @@ const gameweekPlanSchema = z.object({
   notes: z.array(z.string())
 }).passthrough();
 
+const transferDecisionHistorySchema = z.object({
+  runs: z.array(z.object({ id: z.string(), gameweek: z.number(), generated_at: z.string(), summary: z.string().nullable(), status: z.string(), decisions: z.array(z.object({ id: z.string(), rank_order: z.number(), action: z.string(), recommendation: z.record(z.string(), z.unknown()), rationale: z.record(z.string(), z.unknown()), confidence: z.number().nullable(), expected_points: z.number().nullable(), accepted: z.boolean().nullable(), actualised_at: z.string().nullable(), created_at: z.string() }).passthrough()) }).passthrough()),
+  actual_transfers: z.array(z.object({ gameweek: z.number(), transfer_time: z.string().nullable(), outgoing: playerCardSchema.nullable(), incoming: playerCardSchema.nullable(), selling_price_m: z.number().nullable(), purchase_price_m: z.number().nullable() }).passthrough())
+}).passthrough();
+
 const playerDirectorySchema = z.object({
   players: z.array(playerCardSchema.extend({
     player_id: z.number().int(),
@@ -330,7 +335,7 @@ const fplTrendSchema = z.object({
 });
 type FplTrendData = z.infer<typeof fplTrendSchema>;
 
-type PageId = "overview" | "planner" | "players" | "transfer-lab" | "fixtures" | "rank" | "injuries" | "set-pieces" | "form" | "performance" | "watchlist";
+type PageId = "overview" | "planner" | "players" | "transfer-lab" | "fixtures" | "rank" | "injuries" | "set-pieces" | "form" | "performance" | "watchlist" | "decision-history";
 type LinkedManager = z.infer<typeof linkedManagerSchema>;
 type TeamData = z.infer<typeof teamResponseSchema>;
 type GameweekPlan = z.infer<typeof gameweekPlanSchema>;
@@ -347,7 +352,8 @@ const pageDetails: Record<PageId, { label: string; title: string; subtitle: stri
   "set-pieces": { label: "SET PIECES", title: "Track set-piece roles.", subtitle: "Published penalty, corner and free-kick ordering signals across the player pool." },
   form: { label: "PLAYER FORM", title: "Review recent returns.", subtitle: "Search any player and inspect their recent FPL match history." },
   performance: { label: "PERFORMANCE REVIEW", title: "Understand your recent results.", subtitle: "Review points, bench returns, transfer costs and rank movement across your latest completed gameweeks." },
-  watchlist: { label: "WATCHLIST", title: "Keep an eye on players.", subtitle: "Track players outside your squad and spot changes in price, form and availability." }
+  watchlist: { label: "RECOMMENDED WATCHLIST", title: "Players Cortex wants you to monitor.", subtitle: "Transfer targets and emerging options selected from your squad, budget, fixtures and availability." },
+  "decision-history": { label: "TRANSFER DECISION HISTORY", title: "Every recommendation, recorded.", subtitle: "Review what Cortex recommended, what you decided, the transfers you made and the evidence behind each decision." }
 };
 
 const pageNavigation: Array<{ id: PageId; label: string; section: string }> = [
@@ -355,7 +361,8 @@ const pageNavigation: Array<{ id: PageId; label: string; section: string }> = [
   { id: "planner", label: "Gameweek planner", section: "Workspace" },
   { id: "players", label: "All players", section: "Squad tools" },
   { id: "transfer-lab", label: "Transfer lab", section: "Squad tools" },
-  { id: "watchlist", label: "Watchlist", section: "Squad tools" },
+  { id: "watchlist", label: "Recommended watchlist", section: "Squad tools" },
+  { id: "decision-history", label: "Transfer decision history", section: "Squad tools" },
   { id: "fixtures", label: "Fixtures & teams", section: "Analysis" },
   { id: "rank", label: "Rank & chips", section: "Analysis" },
   { id: "injuries", label: "Injury watch", section: "Analysis" },
@@ -1359,15 +1366,33 @@ function startApp(root: HTMLDivElement) {
 
                 <section id="page-view-watchlist" class="page-view" hidden>
                   <section class="content-card">
-                    <div class="card-heading"><div><p class="eyebrow">PLAYER TRACKING</p><h3>Your watchlist</h3></div><span id="watchlist-count" class="muted small">0 / 15 players</span></div>
-                    <p class="muted">Add players from All Players. Your watchlist is saved in this browser on this device.</p>
-                    <button id="watchlist-refresh" class="button button-primary" type="button">Refresh watchlist</button>
+                    <div class="card-heading"><div><p class="eyebrow">CORTEX RECOMMENDATIONS</p><h3>Players to monitor</h3></div><span id="recommended-watchlist-count" class="muted small">—</span></div>
+                    <p class="muted">Generated from the same squad-specific transfer shortlist as the Gameweek Planner, plus promising differential options. These are monitoring candidates, not automatic transfer instructions.</p>
+                    <button id="watchlist-refresh" class="button button-primary" type="button">Refresh recommendations</button>
+                    <div class="table-wrap"><table><thead><tr><th>Player</th><th>Club</th><th>Why listed</th><th>Could replace</th><th>Price</th><th>Score gain</th><th>Priority</th><th>Reason</th></tr></thead><tbody id="recommended-watchlist-body"></tbody></table></div>
+                  </section>
+                  <section class="content-card page-card">
+                    <div class="card-heading"><div><p class="eyebrow">PERSONAL TRACKING</p><h3>Your pinned players</h3></div><span id="watchlist-count" class="muted small">0 / 15 players</span></div>
+                    <p class="muted">Optional players you manually pin from All Players. Cortex recommendations appear above whether or not you pin them.</p>
                     <div class="table-wrap"><table><thead><tr><th>Player</th><th>Club</th><th>Position</th><th>Price</th><th>Form</th><th>Status</th><th>Chance</th><th></th></tr></thead><tbody id="watchlist-body"></tbody></table></div>
                   </section>
                   <section class="content-card page-card">
-                    <div class="card-heading"><div><p class="eyebrow">CHANGE ALERTS</p><h3>Recent watchlist changes</h3></div></div>
+                    <div class="card-heading"><div><p class="eyebrow">CHANGE ALERTS</p><h3>Recent pinned-player changes</h3></div></div>
                     <ul id="watchlist-alerts" class="insight-list insight-list-plain"></ul>
-                    <p class="table-note">Alerts are generated when you refresh this page and compare the latest FPL data with the previous saved snapshot. They are not push notifications.</p>
+                    <p class="table-note">Pinned-player alerts are generated when you refresh the watchlist. They are not push notifications.</p>
+                  </section>
+                </section>
+
+                <section id="page-view-decision-history" class="page-view" hidden>
+                  <section class="content-card">
+                    <div class="card-heading"><div><p class="eyebrow">RECOMMENDATION LOG</p><h3>Transfer recommendations</h3></div><span id="decision-history-count" class="muted small">—</span></div>
+                    <p class="muted">Every saved planner run, including the outgoing player, recommended target, affordability, score difference, urgency and your recorded response.</p>
+                    <div class="table-wrap"><table><thead><tr><th>GW</th><th>Date</th><th>Player out</th><th>Player in</th><th>Sell value</th><th>Score gain</th><th>Priority</th><th>Your decision</th></tr></thead><tbody id="decision-history-body"></tbody></table></div>
+                  </section>
+                  <section class="content-card page-card">
+                    <div class="card-heading"><div><p class="eyebrow">OFFICIAL FPL ACTIVITY</p><h3>Actual transfers made</h3></div></div>
+                    <p class="muted">Transfers are read from the official FPL transfer history synced into Cortex. This lets you compare recommendations with what you actually did.</p>
+                    <div class="table-wrap"><table><thead><tr><th>GW</th><th>Date</th><th>Player out</th><th>Player in</th><th>Sell value</th><th>Purchase price</th></tr></thead><tbody id="actual-transfers-body"></tbody></table></div>
                   </section>
                 </section>
               </div>
@@ -1815,6 +1840,53 @@ function startApp(root: HTMLDivElement) {
     setText("confidence-note", "Freshness describes when FPL Cortex last received each dataset. It does not guarantee that FPL has published every press-conference update or that live gameweek points are final.");
   };
 
+  const renderTransferDecisionHistory = (history: z.infer<typeof transferDecisionHistorySchema>) => {
+    const body = document.getElementById("decision-history-body");
+    const actualBody = document.getElementById("actual-transfers-body");
+    if (!(body instanceof HTMLTableSectionElement) || !(actualBody instanceof HTMLTableSectionElement)) return;
+    body.replaceChildren(); actualBody.replaceChildren();
+    let count = 0;
+    for (const run of history.runs) for (const decision of run.decisions) {
+      count += 1;
+      const rec = decision.recommendation as any; const row = document.createElement("tr");
+      appendCell(row, `GW${run.gameweek}`); appendCell(row, formatDate(run.generated_at));
+      appendCell(row, rec.outgoing?.name ?? "—"); appendCell(row, rec.incoming?.name ?? "—");
+      appendCell(row, rec.selling_price_m == null ? "—" : `£${Number(rec.selling_price_m).toFixed(1)}m`);
+      appendCell(row, rec.score_gain == null ? "—" : `+${Number(rec.score_gain).toFixed(1)}`);
+      appendCell(row, String(rec.urgency ?? decision.action).replaceAll("_", " "));
+      const status = String(decision.rationale?.manager_status ?? (decision.accepted === null ? "unrecorded" : decision.accepted ? "kept" : "rejected"));
+      const cell = document.createElement("td"); const select = document.createElement("select"); select.className = "decision-status-select";
+      for (const [value,label] of [["unrecorded","Not recorded"],["kept","Kept / considering"],["deferred","Deferred"],["rejected","Rejected"],["made","Marked as made"]] as const) select.add(new Option(label,value));
+      select.value = ["kept","deferred","rejected","made"].includes(status) ? status : "unrecorded";
+      select.addEventListener("change", async () => {
+        if (!selectedManagerId || select.value === "unrecorded") return;
+        select.disabled = true;
+        try { await callMcpTool("update_transfer_decision",{team_id:selectedManagerId,decision_id:decision.id,status:select.value}); setPageNotice("Decision status saved.","success"); }
+        catch(error) { setPageNotice(error instanceof Error ? error.message : "Unable to save this decision.","error"); select.value=status; }
+        finally { select.disabled=false; }
+      });
+      cell.append(select); row.append(cell); body.append(row);
+    }
+    if (!count) appendEmptyRow(body,"No saved transfer recommendations yet. Open the Gameweek Planner to generate the first decision set.",8);
+    for (const transfer of history.actual_transfers) {
+      const row = document.createElement("tr"); appendCell(row,`GW${transfer.gameweek}`);
+      appendCell(row,transfer.transfer_time ? formatDate(transfer.transfer_time) : "—");
+      appendCell(row,transfer.outgoing?.name ?? "Unknown player"); appendCell(row,transfer.incoming?.name ?? "Unknown player");
+      appendCell(row,transfer.selling_price_m == null ? "Unknown" : `£${transfer.selling_price_m.toFixed(1)}m`);
+      appendCell(row,transfer.purchase_price_m == null ? "Unknown" : `£${transfer.purchase_price_m.toFixed(1)}m`); actualBody.append(row);
+    }
+    if (!history.actual_transfers.length) appendEmptyRow(actualBody,"No actual FPL transfers have been synced for this team yet.",6);
+    setText("decision-history-count",`${count} recommendations recorded`);
+  };
+
+  const loadTransferDecisionHistory = async () => {
+    if (!selectedManagerId) return;
+    setPageNotice("Loading transfer decisions and actual FPL transfers…");
+    const response = transferDecisionHistorySchema.safeParse(await callMcpTool("get_transfer_decision_history",{team_id:selectedManagerId,limit:50}));
+    if (!response.success) throw new Error("Transfer decision history returned an unexpected response.");
+    renderTransferDecisionHistory(response.data); setPageNotice("Transfer decision history loaded.","success");
+  };
+
   const showPage = async (page: PageId) => {
     const details = pageDetails[page];
     setText("page-eyebrow", details.label);
@@ -1841,6 +1913,7 @@ function startApp(root: HTMLDivElement) {
       if (page === "form") return;
       if (page === "performance") { renderPerformanceReview(); if (currentTeam) renderDataConfidence(currentTeam); return; }
       if (page === "watchlist") { await loadWatchlist(); return; }
+      if (page === "decision-history") { await loadTransferDecisionHistory(); return; }
       if (page === "transfer-lab") {
         await loadTransferLab();
         return;
@@ -2057,7 +2130,31 @@ function startApp(root: HTMLDivElement) {
     setText("watchlist-count", `${entries.length} / 15 players`);
   };
 
+  const renderRecommendedWatchlist = (items: any[]) => {
+    const body = document.getElementById("recommended-watchlist-body");
+    if (!(body instanceof HTMLTableSectionElement)) return;
+    body.replaceChildren();
+    for (const item of items) {
+      const player = item.player;
+      const row = document.createElement("tr");
+      const nameCell = document.createElement("td");
+      const open = document.createElement("button"); open.type = "button"; open.className = "table-link"; open.textContent = player.name;
+      open.addEventListener("click", () => { void loadPlayerDetails(player.id); });
+      nameCell.append(open); row.append(nameCell);
+      appendCell(row, player.team); appendCell(row, item.source); appendCell(row, item.outgoing?.name ?? "—");
+      appendCell(row, `£${player.price_m.toFixed(1)}m`);
+      appendCell(row, item.score_gain == null ? "Monitor" : `+${Number(item.score_gain).toFixed(1)}`);
+      appendCell(row, String(item.urgency ?? "monitor").replaceAll("_", " "));
+      const reason = document.createElement("td"); reason.textContent = item.reason ?? "Included in Cortex's current target shortlist."; row.append(reason);
+      body.append(row);
+    }
+    if (!items.length) appendEmptyRow(body, "No recommended targets currently meet the planner's criteria. Check again after the next FPL data refresh.", 8);
+    setText("recommended-watchlist-count", `${items.length} recommended players`);
+  };
+
   const loadWatchlist = async () => {
+    const plan = await getGameweekPlan();
+    renderRecommendedWatchlist((plan as any).recommended_watchlist ?? []);
     const entries = readWatchlist();
     if (!entries.length) { renderWatchlist(entries); setPageNotice("Add players from All Players to start tracking them."); return; }
     setPageNotice("Checking the latest FPL data for your watchlist…");
