@@ -547,7 +547,27 @@ async function execute(name:string,a:any,userId?:string) {
       const history=(summary.history ?? []); const recent=history.slice(-5); const previous=history.slice(-10,-5);
       const defconFields=["defensive_contribution","defensive_contributions","defcon","defensive_contribution_points"];
       const hasDefconFeed=history.some((row:any)=>defconFields.some(key=>row[key]!==undefined&&row[key]!==null));
-      const defconMatches=hasDefconFeed?history.filter((row:any)=>defconFields.some(key=>Number(row[key]??0)>0)).length:null;
+      let defconMatches:number|null=hasDefconFeed
+        ? history.filter((row:any)=>defconFields.some(key=>Number(row[key]??0)>0)).length
+        : null;
+      if(defconMatches===null){
+        const playedRounds=history.filter((row:any)=>num(row.minutes)>0&&Number.isSafeInteger(Number(row.round)))
+          .slice(-10).map((row:any)=>Number(row.round));
+        if(playedRounds.length){
+          const appearances=await Promise.all(playedRounds.map(async(round:number)=>{
+            try{
+              const live=await get<any>(`event/${round}/live/`);
+              const stats=live.elements?.find((item:any)=>Number(item.id)===target.id)?.stats??{};
+              const explicit=stats.defensive_contribution?.value??stats.defensive_contribution;
+              if(explicit!==undefined&&explicit!==null)return Number(explicit)>0;
+              const contributions=num(stats.clearances_blocks_interceptions)+num(stats.recoveries)+num(stats.tackles);
+              return contributions>=(target.element_type===2?10:12);
+            }catch{return null;}
+          }));
+          const known=appearances.filter((value:boolean|null):value is boolean=>value!==null);
+          if(known.length)defconMatches=known.filter(Boolean).length;
+        }
+      }
       const recentMinutes=recent.reduce((sum:number,row:any)=>sum+num(row.minutes),0);
       const previousMinutes=previous.reduce((sum:number,row:any)=>sum+num(row.minutes),0);
       const returned=target.status==="a" && previousMinutes<=90 && recentMinutes>=90 && recentMinutes>previousMinutes;
