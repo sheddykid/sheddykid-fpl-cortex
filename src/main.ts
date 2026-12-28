@@ -2153,8 +2153,13 @@ function startApp(root: HTMLDivElement) {
   };
 
   const loadWatchlist = async () => {
-    const plan = await getGameweekPlan();
-    renderRecommendedWatchlist((plan as any).recommended_watchlist ?? []);
+    try {
+      const plan = await getGameweekPlan();
+      renderRecommendedWatchlist((plan as any).recommended_watchlist ?? []);
+    } catch (error) {
+      renderRecommendedWatchlist([]);
+      setPageNotice(error instanceof Error ? error.message : "Cortex recommendations are temporarily unavailable.", "error");
+    }
     const entries = readWatchlist();
     if (!entries.length) { renderWatchlist(entries); setPageNotice("Add players from All Players to start tracking them."); return; }
     setPageNotice("Checking the latest FPL data for your watchlist…");
