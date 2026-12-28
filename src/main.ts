@@ -1335,6 +1335,10 @@ function startApp(root: HTMLDivElement) {
                 </section>
 
                 <section id="page-view-performance" class="page-view" hidden>
+                  <section class="content-card page-card">
+                    <div class="card-heading"><div><p class="eyebrow">RECENT RETURNS</p><h3>Gameweek points</h3></div><span id="performance-sample-note" class="muted small"></span></div>
+                    <div id="performance-chart" class="performance-chart" aria-label="Points by gameweek"></div>
+                  </section>
                   <div class="stat-grid">
                     <article class="stat-card"><span class="stat-label">Gameweeks reviewed</span><strong id="performance-weeks">—</strong><span class="stat-footnote">Latest available records</span></article>
                     <article class="stat-card"><span class="stat-label">Average points</span><strong id="performance-average">—</strong><span class="stat-footnote">Per recorded gameweek</span></article>
