@@ -2190,22 +2190,26 @@ function startApp(root: HTMLDivElement) {
       if (!recommendations.length) {
         const squad = currentTeam?.latest_snapshot?.squad ?? [];
         const ownedIds = new Set(squad.map(slot => slot.player?.fpl_player_id).filter(Boolean));
-        const positionNames = ["goalkeeper","defender","midfielder","forward"];
         const positionIds = [...new Set(squad.map(slot => slot.player?.element_type).filter(Boolean))];
-        const fallback = await Promise.all(positionIds.map(async positionId => {
-          const result = playerDirectorySchema.safeParse(await callMcpTool("list_players", {
-            position:positionNames[Number(positionId)-1], availability_filter:"available", page:1, page_size:30, sort_by:"points", sort_direction:"desc"
-          }));
-          if (!result.success) return [];
-          const candidates = result.data.players.filter(player => !ownedIds.has(player.player_id)).slice(0,3);
-          const outgoing = squad.find(slot => slot.player?.element_type===positionId)?.player?.web_name ?? "your squad";
-          return candidates.map(player => ({
-            player:{id:player.player_id,name:player.name,team:player.team,price_m:player.price_m},
-            outgoing:{name:outgoing},source:"Same-position shortlist",score_gain:null,urgency:"monitor",
-            reason:"Fallback shortlist: available same-position players ranked by current season points. Budget and transfer gain still need a dedicated transfer test."
-          }));
+        const directory = playerDirectorySchema.safeParse(await callMcpTool("list_players", {
+          page:1,page_size:100,sort_by:"points",sort_direction:"desc",availability_filter:"all"
         }));
-        recommendations = fallback.flat();
+        if (directory.success) {
+          recommendations = positionIds.flatMap(positionId => {
+            const outgoing = squad.filter(slot=>slot.player?.element_type===positionId)
+              .map(slot=>slot.player).filter(Boolean)
+              .sort((a:any,b:any)=>a.total_points-b.total_points)[0];
+            return directory.data.players
+              .filter(player=>player.position_id===positionId&&!ownedIds.has(player.player_id)&&player.availability_probability>=0.5)
+              .slice(0,4)
+              .map(player=>({
+                player:{id:player.player_id,name:player.name,team:player.team,price_m:player.price_m},
+                outgoing:outgoing?{name:outgoing.web_name}:null,
+                source:"Same-position Cortex shortlist",score_gain:null,urgency:"monitor",
+                reason:"Ranked from current FPL season output and availability. Open the profile to compare against any player in your squad at this position."
+              }));
+          });
+        }
       }
       renderRecommendedWatchlist(recommendations);
     } catch (error) {
@@ -2569,36 +2573,59 @@ function startApp(root: HTMLDivElement) {
       }
       if (!chipFixtures.rows.length) appendEmptyRow(chipFixtures, "No future fixture counts are available.", 3);
     }
-     const advice = document.getElementById("chip-strategy-advice");
-     if (advice) {
-       advice.replaceChildren();
-       const currentGw = currentTeam?.current_gameweek ?? 19;
-       const used = new Set(plan.chips.used_chips.filter(chip => currentGw >= 20 ? chip.gameweek >= 20 : chip.gameweek <= 19).map(chip => chip.chip.toLowerCase().replaceAll("_","").replaceAll(" ","")));
-       const chipKeys = [["wildcard","Wildcard"],["freehit","Free Hit"],["bboost","Bench Boost"],["3xc","Triple Captain"]] as const;
-       const remaining = chipKeys.filter(([key]) => !used.has(key));
-       const doubles = plan.chips.upcoming_fixture_counts.filter(gw => gw.fixtures.some(item => item.fixture_count > 1));
-       const captain = plan.captain.player.player;
-       const captainDouble = doubles.find(gw => gw.fixtures.some(item => item.team === captain.team));
-       const injured = plan.injury_watch.length;
-       const reliableBench = plan.bench.filter(item => item.availability_probability >= 0.75).length;
-       const add = (title:string, detail:string, urgent=false) => {
-         const card=document.createElement("div"); card.className="chip-advice-item"+(urgent?" chip-advice-urgent":"");
-         const heading=document.createElement("strong"); heading.textContent=title;
-         const body=document.createElement("p"); body.textContent=detail;
-         card.append(heading,body); advice.append(card);
-       };
-       if (currentGw <= 19) add("First-half chip deadline · GW19","Any unused first-half chips expire after GW19. Use them before the GW19 deadline where squad and fixtures justify it; they do not carry into GW20. A fresh set is issued from GW20.",true);
-       else add("Second-half chips · from GW20","The GW20 chip reset has begun. Recommendations below concern the renewed set.");
-       for (const [key,label] of remaining) {
-         const expiry = currentGw <= 19 ? " Must be used by the GW19 deadline or it expires." : "";
-         if (key==="wildcard") add(label,injured>=4 ? "Several flagged players may justify a rebuild, but verify confirmed injury news and squad structure." + expiry : "Hold unless a wider squad rebuild is needed. Do not activate merely to use it." + expiry,currentGw>=18&&currentGw<=19);
-         if (key==="freehit") add(label,doubles.length ? "Review GW"+doubles[0].gameweek+" for blank/double swings; use only if several starters are affected." + expiry : "Reserve for a major blank or fixture disruption." + expiry,currentGw>=18&&currentGw<=19);
-         if (key==="bboost") add(label,reliableBench>=3 ? "Your bench has "+reliableBench+" players at 75%+ availability. Wait until all four have secure minutes and good fixtures." + expiry : "Use only when all four bench players have reliable minutes and favourable fixtures." + expiry,currentGw>=18&&currentGw<=19);
-         if (key==="3xc") add(label,captainDouble ? "Potential captain: "+captain.name+" in GW"+captainDouble.gameweek+" if his team has multiple fixtures. Confirm starts and fitness." + expiry : "No strong double-gameweek captain window is visible in the current fixture horizon." + expiry,currentGw>=18&&currentGw<=19);
-       }
-       if (!remaining.length) add("No unused chips in this set","FPL's chip history shows all chips in this set have been used.");
-       const note=document.createElement("p"); note.className="muted small"; note.textContent="Advice refreshes with squad, fixture and injury data. GW19 expiry and GW20 renewal are handled separately."; advice.append(note);
-     }
+    const advice = document.getElementById("chip-strategy-advice");
+    if (advice) {
+      advice.replaceChildren();
+      const currentGw = currentTeam?.current_gameweek ?? plan.gameweek;
+      const firstSet = currentGw <= 19;
+      const used = new Set(plan.chips.used_chips.filter(chip => firstSet ? chip.gameweek <= 19 : chip.gameweek >= 20).map(chip => chip.chip.toLowerCase().replaceAll("_","").replaceAll(" ","")));
+      const chipKeys = [["wildcard","Wildcard"],["freehit","Free Hit"],["bboost","Bench Boost"],["3xc","Triple Captain"]] as const;
+      const remaining = chipKeys.filter(([key]) => !used.has(key));
+      const doubles = plan.chips.upcoming_fixture_counts.filter(gw => gw.fixtures.some(item => item.fixture_count > 1));
+      const captainCandidates = [plan.captain.player, ...plan.captain.shortlist]
+        .filter((candidate,index,array)=>array.findIndex(other=>other.player.id===candidate.player.id)===index)
+        .sort((a,b)=>b.recommendation_score-a.recommendation_score);
+      const bestDouble = doubles.map(gw => {
+        const options = captainCandidates.filter(candidate => gw.fixtures.some(item => item.team===candidate.player.team && item.fixture_count>1));
+        const best = options[0];
+        return {gw:gw.gameweek,best,extra:gw.fixtures.reduce((sum,item)=>sum+Math.max(0,item.fixture_count-1),0)};
+      }).filter(item=>item.best).sort((a,b)=>b.extra-a.extra||b.best!.recommendation_score-a.best!.recommendation_score)[0];
+      const bestCaptain = bestDouble?.best ?? captainCandidates[0] ?? plan.captain.player;
+      const bestCaptainGw = bestDouble?.gw ?? plan.gameweek;
+      const benchDouble = doubles.map(gw=>({gw:gw.gameweek,players:plan.bench.filter(p=>gw.fixtures.some(f=>f.team===p.player.team&&f.fixture_count>1))}))
+        .sort((a,b)=>b.players.length-a.players.length)[0];
+      const bestFixtureWindow = doubles.slice().sort((a,b)=>b.fixtures.reduce((sum,x)=>sum+x.fixture_count,0)-a.fixtures.reduce((sum,x)=>sum+x.fixture_count,0))[0];
+      const injured = plan.injury_watch.length;
+      const reliableBench = plan.bench.filter(item=>item.availability_probability>=0.75).length;
+      const add = (title:string,detail:string,urgent=false) => {
+        const card=document.createElement("div");card.className="chip-advice-item"+(urgent?" chip-advice-urgent":"");
+        const heading=document.createElement("strong");heading.textContent=title;
+        const body=document.createElement("p");body.textContent=detail;
+        card.append(heading,body);advice.append(card);
+      };
+      for(const [key,label] of remaining){
+        const deadlineNote=firstSet?" Use this before the GW19 deadline; the renewed set starts at GW20.":"";
+        if(key==="3xc"){
+          add(label+" · recommended target", "Triple Captain "+bestCaptain.player.name+" in GW"+bestCaptainGw+". "+(bestDouble?"Their team has a confirmed multiple-fixture window in the available FPL fixture data.":"This is the strongest named captain option in the current planner horizon; re-check when later fixtures and team news are published.")+deadlineNote,Boolean(firstSet&&currentGw>=18));
+        }
+        if(key==="bboost"){
+          const gw=benchDouble?.gw??bestFixtureWindow?.gameweek??plan.gameweek;
+          const names=(benchDouble?.players??plan.bench.filter(p=>p.availability_probability>=0.75)).slice(0,4).map(p=>p.player.name);
+          add(label+" · recommended target", "Target GW"+gw+". Bench candidates: "+(names.join(", ")||"no reliable bench players yet")+". "+(benchDouble?"These bench players have multiple fixtures in the available fixture data.":"Wait until all four bench players have secure minutes and favourable fixtures." )+deadlineNote,Boolean(firstSet&&currentGw>=18));
+        }
+        if(key==="freehit"){
+          const gw=bestFixtureWindow?.gameweek??plan.gameweek;
+          const clubs=bestFixtureWindow?.fixtures.filter(f=>f.fixture_count>1).map(f=>f.team)??[];
+          add(label+" · recommended target","Target GW"+gw+". Build the temporary squad around the strongest fixture swing"+(clubs.length?": "+clubs.join(", "):"")+". Only activate if blanks or fixture concentration would leave several of your starters with poor/no fixtures."+deadlineNote,Boolean(firstSet&&currentGw>=18));
+        }
+        if(key==="wildcard"){
+          const gw=injured>=4?plan.gameweek:(bestFixtureWindow?.gameweek??plan.gameweek+2);
+          add(label+" · recommended target","Provisional target: GW"+gw+". "+(injured>=4?"Your linked squad currently has "+injured+" flagged players, so a rebuild may be justified once team news is confirmed.":"Use this around a fixture swing, not simply to use the chip. Reassess the squad and fixture run before activating.")+deadlineNote,Boolean(firstSet&&currentGw>=18));
+        }
+      }
+      if(!remaining.length)add("No unused chips in this set","FPL's chip history shows that all chips in this set have been used.");
+      const note=document.createElement("p");note.className="muted small";note.textContent="Named chip targets are provisional and update with new FPL fixtures, availability and captain data. GW19 expiry and the GW20 reset are treated as separate chip sets.";advice.append(note);
+    }
 
   };
 
