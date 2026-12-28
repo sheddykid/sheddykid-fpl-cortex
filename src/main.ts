@@ -446,8 +446,10 @@ function startApp(root: HTMLDivElement) {
   let playerDirectoryPage = 1;
   let playerSortField = "points";
   let playerSortDirection: "asc" | "desc" = "desc";
+  let playerSortTouched = false;
   let setPieceSortField = "recommendation";
   let setPieceSortDirection: "asc" | "desc" = "desc";
+  let setPieceSortTouched = false;
   let latestSetPieceReport: z.infer<typeof setPieceReportSchema> | null = null;
   let latestInjuryReport: z.infer<typeof injuryReportSchema> | null = null;
   let leagueInjuryPage = 1;
@@ -473,6 +475,29 @@ function startApp(root: HTMLDivElement) {
   const setText = (id: string, value: string) => {
     const element = document.getElementById(id);
     if (element) element.textContent = value;
+  };
+
+  const updateSortHeadingIndicators = (
+    selector: string,
+    fieldAttribute: string,
+    activeField: string,
+    direction: "asc" | "desc",
+    active: boolean
+  ) => {
+    document.querySelectorAll<HTMLButtonElement>(selector).forEach(button => {
+      button.querySelector(".sort-indicator")?.remove();
+      const field = button.getAttribute(fieldAttribute);
+      if (!active || field !== activeField) {
+        button.removeAttribute("aria-sort");
+        return;
+      }
+      const indicator = document.createElement("span");
+      indicator.className = "sort-indicator";
+      indicator.setAttribute("aria-hidden", "true");
+      indicator.textContent = direction === "desc" ? " ↓" : " ↑";
+      button.append(indicator);
+      button.setAttribute("aria-sort", direction === "desc" ? "descending" : "ascending");
+    });
   };
 
   // Rolling odometer for FPL points and rank values. The previous value is
@@ -1389,9 +1414,19 @@ function startApp(root: HTMLDivElement) {
       button.addEventListener("click", () => {
         const field = button.dataset.playerSortField;
         if (!field) return;
-        if (playerSortField === field) playerSortDirection = playerSortDirection === "asc" ? "desc" : "asc";
-        else { playerSortField = field; playerSortDirection = field === "points" ? "desc" : "asc"; }
+        if (playerSortTouched && playerSortField === field && playerSortDirection === "desc") {
+          playerSortDirection = "asc";
+        } else if (playerSortTouched && playerSortField === field && playerSortDirection === "asc") {
+          playerSortField = "points";
+          playerSortDirection = "desc";
+          playerSortTouched = false;
+        } else {
+          playerSortField = field;
+          playerSortDirection = "desc";
+          playerSortTouched = true;
+        }
         playerDirectoryPage = 1;
+        updateSortHeadingIndicators("[data-player-sort-field]", "data-player-sort-field", playerSortField, playerSortDirection, playerSortTouched);
         void loadPlayerDirectory();
       });
     });
@@ -1399,8 +1434,18 @@ function startApp(root: HTMLDivElement) {
       button.addEventListener("click", () => {
         const field = button.dataset.setPieceSort;
         if (!field || !latestSetPieceReport) return;
-        if (setPieceSortField === field) setPieceSortDirection = setPieceSortDirection === "asc" ? "desc" : "asc";
-        else { setPieceSortField = field; setPieceSortDirection = "asc"; }
+        if (setPieceSortTouched && setPieceSortField === field && setPieceSortDirection === "desc") {
+          setPieceSortDirection = "asc";
+        } else if (setPieceSortTouched && setPieceSortField === field && setPieceSortDirection === "asc") {
+          setPieceSortField = "recommendation";
+          setPieceSortDirection = "desc";
+          setPieceSortTouched = false;
+        } else {
+          setPieceSortField = field;
+          setPieceSortDirection = "desc";
+          setPieceSortTouched = true;
+        }
+        updateSortHeadingIndicators("[data-set-piece-sort]", "data-set-piece-sort", setPieceSortField, setPieceSortDirection, setPieceSortTouched);
         renderFullSetPieceReport(latestSetPieceReport);
       });
     });
@@ -1781,6 +1826,7 @@ function startApp(root: HTMLDivElement) {
     const next = document.getElementById("players-next");
     if (previous instanceof HTMLButtonElement) previous.disabled = directory.page <= 1;
     if (next instanceof HTMLButtonElement) next.disabled = directory.page >= directory.total_pages;
+    updateSortHeadingIndicators("[data-player-sort-field]", "data-player-sort-field", playerSortField, playerSortDirection, playerSortTouched);
   };
 
   const loadPlayerDetails = async (playerId: number) => {
@@ -2449,6 +2495,7 @@ function startApp(root: HTMLDivElement) {
     const next = document.getElementById("set-pieces-next");
     if (previous instanceof HTMLButtonElement) previous.disabled = setPiecePage <= 1;
     if (next instanceof HTMLButtonElement) next.disabled = setPiecePage >= Math.ceil(sortedEntries.length / 20);
+    updateSortHeadingIndicators("[data-set-piece-sort]", "data-set-piece-sort", setPieceSortField, setPieceSortDirection, setPieceSortTouched);
   };
 
   const renderEvidenceCoverage = (plan: GameweekPlan) => {
