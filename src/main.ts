@@ -353,7 +353,6 @@ const pageDetails: Record<PageId, { label: string; title: string; subtitle: stri
   form: { label: "PLAYER FORM", title: "Review recent returns.", subtitle: "Search any player and inspect their recent FPL match history." },
   performance: { label: "PERFORMANCE REVIEW", title: "Understand your recent results.", subtitle: "Review points, bench returns, transfer costs and rank movement across your latest completed gameweeks." },
   watchlist: { label: "RECOMMENDED WATCHLIST", title: "Players Cortex wants you to monitor.", subtitle: "Transfer targets and emerging options selected from your squad, budget, fixtures and availability." },
-  "decision-history": { label: "TRANSFER DECISION HISTORY", title: "Every recommendation, recorded.", subtitle: "Review what Cortex recommended, what you decided, the transfers you made and the evidence behind each decision." }
 };
 
 const pageNavigation: Array<{ id: PageId; label: string; section: string }> = [
@@ -362,7 +361,6 @@ const pageNavigation: Array<{ id: PageId; label: string; section: string }> = [
   { id: "players", label: "All players", section: "Squad tools" },
   { id: "transfer-lab", label: "Transfer lab", section: "Squad tools" },
   { id: "watchlist", label: "Recommended watchlist", section: "Squad tools" },
-  { id: "decision-history", label: "Transfer decision history", section: "Squad tools" },
   { id: "fixtures", label: "Fixtures & teams", section: "Analysis" },
   { id: "rank", label: "Rank & chips", section: "Analysis" },
   { id: "injuries", label: "Injury watch", section: "Analysis" },
@@ -1151,15 +1149,6 @@ function startApp(root: HTMLDivElement) {
                     <article class="stat-card"><span class="stat-label">Overall rank</span><strong><span id="stat-rank">—</span><span id="stat-rank-trend" class="rank-trend" aria-hidden="true"></span></strong></article>
                     <article class="stat-card"><span class="stat-label">Team value</span><strong id="stat-value">—</strong><span id="stat-bank" class="stat-footnote">Bank —</span></article>
                   </div>
-                  <section class="content-card data-confidence-card">
-                    <div class="card-heading"><div><p class="eyebrow">DATA CONFIDENCE</p><h3>Source freshness</h3></div><span class="muted small">Updated from FPL data</span></div>
-                    <div class="confidence-grid">
-                      <div><span>Manager sync</span><strong id="confidence-sync-status" class="confidence-status">—</strong><small id="confidence-sync-time">—</small></div>
-                      <div><span>Squad snapshot</span><strong id="confidence-snapshot-status" class="confidence-status">—</strong><small id="confidence-snapshot-time">—</small></div>
-                      <div><span>Injury monitor</span><strong id="confidence-monitor-status" class="confidence-status">—</strong><small id="confidence-monitor-time">—</small></div>
-                    </div>
-                    <p id="confidence-note" class="table-note"></p>
-                  </section>
                   <div class="content-grid">
                     <section class="content-card">
                       <div class="card-heading"><div><p class="eyebrow">LATEST SNAPSHOT</p><h3>Squad</h3></div><span id="snapshot-time" class="muted small"></span></div>
@@ -1362,6 +1351,22 @@ function startApp(root: HTMLDivElement) {
                     <p id="performance-rank-change" class="table-note"></p>
                     <p class="table-note">*Positive rank change means your numerical overall rank improved. Bench points are shown for context and are not automatically points you would have earned by changing the XI.</p>
                   </section>
+<section id="page-view-decision-history" class="page-view" hidden>
+                  <section class="content-card">
+                    <div class="card-heading"><div><p class="eyebrow">RECOMMENDATION LOG</p><h3>Transfer recommendations</h3></div><span id="decision-history-count" class="muted small">—</span></div>
+                    <p class="muted">Every saved planner run, including the outgoing player, recommended target, affordability, score difference, urgency and your recorded response.</p>
+                    <div class="table-wrap"><table><thead><tr><th>GW</th><th>Date</th><th>Player out</th><th>Player in</th><th>Sell value</th><th>Score gain</th><th>Priority</th><th>Your decision</th></tr></thead><tbody id="decision-history-body"></tbody></table></div>
+                  </section>
+                  <section class="content-card data-confidence-card">
+                    <div class="card-heading"><div><p class="eyebrow">DATA CONFIDENCE</p><h3>Source freshness</h3></div><span class="muted small">Updated from FPL data</span></div>
+                    <div class="confidence-grid">
+                      <div><span>Manager sync</span><strong id="confidence-sync-status" class="confidence-status">—</strong><small id="confidence-sync-time">—</small></div>
+                      <div><span>Squad snapshot</span><strong id="confidence-snapshot-status" class="confidence-status">—</strong><small id="confidence-snapshot-time">—</small></div>
+                      <div><span>Injury monitor</span><strong id="confidence-monitor-status" class="confidence-status">—</strong><small id="confidence-monitor-time">—</small></div>
+                    </div>
+                    <p id="confidence-note" class="table-note"></p>
+                  </section>
+
                 </section>
 
                 <section id="page-view-watchlist" class="page-view" hidden>
@@ -1383,12 +1388,7 @@ function startApp(root: HTMLDivElement) {
                   </section>
                 </section>
 
-                <section id="page-view-decision-history" class="page-view" hidden>
-                  <section class="content-card">
-                    <div class="card-heading"><div><p class="eyebrow">RECOMMENDATION LOG</p><h3>Transfer recommendations</h3></div><span id="decision-history-count" class="muted small">—</span></div>
-                    <p class="muted">Every saved planner run, including the outgoing player, recommended target, affordability, score difference, urgency and your recorded response.</p>
-                    <div class="table-wrap"><table><thead><tr><th>GW</th><th>Date</th><th>Player out</th><th>Player in</th><th>Sell value</th><th>Score gain</th><th>Priority</th><th>Your decision</th></tr></thead><tbody id="decision-history-body"></tbody></table></div>
-                  </section>
+                
                   <section class="content-card page-card">
                     <div class="card-heading"><div><p class="eyebrow">OFFICIAL FPL ACTIVITY</p><h3>Actual transfers made</h3></div></div>
                     <p class="muted">Transfers are read from the official FPL transfer history synced into Cortex. This lets you compare recommendations with what you actually did.</p>
@@ -1484,16 +1484,18 @@ function startApp(root: HTMLDivElement) {
       if (player) toggleWatchlistPlayer(player);
     });
     document.getElementById("watchlist-refresh")?.addEventListener("click", () => { void loadWatchlist(); });
-    document.getElementById("players-search-form")?.addEventListener("submit", event => {
-      event.preventDefault();
-      const sort = document.getElementById("player-sort");
-      if (sort instanceof HTMLSelectElement) {
-        playerSortField = sort.value;
-        playerSortDirection = "desc";
-      }
-      playerDirectoryPage = 1;
-      void loadPlayerDirectory();
-    });
+    let playerFilterTimer: ReturnType<typeof setTimeout> | undefined;
+    const schedulePlayerFilter = () => {
+      if (playerFilterTimer) clearTimeout(playerFilterTimer);
+      playerFilterTimer = setTimeout(() => {
+        const sort = document.getElementById("player-sort");
+        if (sort instanceof HTMLSelectElement) { playerSortField = sort.value; playerSortDirection = "desc"; }
+        playerDirectoryPage = 1; void loadPlayerDirectory();
+      }, 250);
+    };
+    document.getElementById("players-search-form")?.addEventListener("submit", event => { event.preventDefault(); schedulePlayerFilter(); });
+    document.getElementById("player-search")?.addEventListener("input", schedulePlayerFilter);
+    ["player-position","player-team","player-availability","player-sort"].forEach(id => document.getElementById(id)?.addEventListener("change", schedulePlayerFilter));
     document.getElementById("players-prev")?.addEventListener("click", () => {
       if (playerDirectoryPage > 1) {
         playerDirectoryPage -= 1;
@@ -1882,7 +1884,7 @@ function startApp(root: HTMLDivElement) {
   const loadTransferDecisionHistory = async () => {
     if (!selectedManagerId) return;
     setPageNotice("Loading transfer decisions and actual FPL transfers…");
-    const response = transferDecisionHistorySchema.safeParse(await callMcpTool("get_transfer_decision_history",{team_id:selectedManagerId,limit:50}));
+    const response = transferDecisionHistorySchema.safeParse(await callMcpTool("get_transfer_decision_history",{team_id:selectedManagerId,limit:25}));
     if (!response.success) throw new Error("Transfer decision history returned an unexpected response.");
     renderTransferDecisionHistory(response.data); setPageNotice("Transfer decision history loaded.","success");
   };
@@ -1913,7 +1915,6 @@ function startApp(root: HTMLDivElement) {
       if (page === "form") return;
       if (page === "performance") { renderPerformanceReview(); if (currentTeam) renderDataConfidence(currentTeam); return; }
       if (page === "watchlist") { await loadWatchlist(); return; }
-      if (page === "decision-history") { await loadTransferDecisionHistory(); return; }
       if (page === "transfer-lab") {
         await loadTransferLab();
         return;
@@ -2237,6 +2238,9 @@ function startApp(root: HTMLDivElement) {
         return item;
       };
       statGrid.append(
+        stat("Season rating", `${Math.max(0, Math.min(100, Math.round(response.player.total_points / Math.max(1, response.player.minutes / 90) * 5)))}/100`),
+        stat("Clean sheets", String((response.player as any).clean_sheets ?? 0)),
+        stat("Defensive contribution matches", String((response.player as any).defcon_matches ?? "Not available")),
         stat("Points / game", response.player.points_per_game.toFixed(1)),
         stat("Minutes", response.player.minutes.toLocaleString()),
         stat("Bonus", String(response.player.bonus ?? 0)),
@@ -2250,12 +2254,11 @@ function startApp(root: HTMLDivElement) {
       analysisTitle.className = "eyebrow";
       analysisTitle.textContent = "SCOUTING NOTE";
       const analysisText = document.createElement("p");
-      analysisText.textContent = response.player.minutes >= 900
-        ? `${response.player.name} has a reliable minutes base with ${response.player.total_points} points this season. Use the form, fixture and availability data together before making a transfer.`
-        : `${response.player.name} has a smaller minutes sample. Treat the form signal carefully and check team news before making a transfer.`;
+      const seasonRating = Math.max(0, Math.min(100, Math.round(response.player.total_points / Math.max(1, response.player.minutes / 90) * 5)));
+      analysisText.textContent = `Season rating: ${seasonRating}/100. A descriptive score based on this season's points per 90 minutes, not a prediction.`;
       const caveat = document.createElement("p");
       caveat.className = "muted small";
-      caveat.textContent = "Recent match data is descriptive; it is not a forecast.";
+      caveat.textContent = "Season rating is descriptive, not predictive. Defensive-contribution match counts are shown when the data source provides them.";
       analysisBlock.append(analysisTitle, analysisText, caveat);
       profile.append(kicker, title, badges, headline, statGrid, analysisBlock);
       panel.append(profile);
