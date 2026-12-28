@@ -471,6 +471,88 @@ function startApp(root: HTMLDivElement) {
     if (element) element.textContent = value;
   };
 
+  // Rolling odometer for FPL points and rank values. The previous value is
+  // retained on each element so every page can animate its own copy.
+  const setOdometer = (id: string, value: number | null | undefined) => {
+    const element = document.getElementById(id);
+    if (!element) return;
+    if (value === null || value === undefined || !Number.isFinite(value)) {
+      element.textContent = "—";
+      delete element.dataset.odometerValue;
+      return;
+    }
+
+    const nextValue = Math.trunc(value);
+    const previousValue = element.dataset.odometerValue === undefined
+      ? null
+      : Number(element.dataset.odometerValue);
+    const formatted = nextValue.toLocaleString();
+    if (previousValue === null || !Number.isFinite(previousValue)) {
+      element.textContent = formatted;
+      element.dataset.odometerValue = String(nextValue);
+      element.setAttribute("aria-label", formatted);
+      return;
+    }
+    if (previousValue === nextValue) return;
+
+    const previousDigits = Math.abs(previousValue).toLocaleString().replace(/[^0-9]/g, "");
+    const nextDigits = Math.abs(nextValue).toLocaleString().replace(/[^0-9]/g, "");
+    const direction = nextValue > previousValue ? 1 : -1;
+    const digitNodes: HTMLElement[] = [];
+    const chars = formatted.split("");
+    const digitOffset = chars.filter(char => /[0-9]/.test(char)).length - nextDigits.length;
+
+    for (let index = 0; index < chars.length; index += 1) {
+      const char = chars[index];
+      if (!/[0-9]/.test(char)) {
+        element.append(document.createTextNode(char));
+        continue;
+      }
+      const digitIndex = chars.slice(0, index).filter(item => /[0-9]/.test(item)).length;
+      const nextDigit = Number(char);
+      const previousDigit = Number(previousDigits[digitIndex - digitOffset] ?? char);
+      const wrapper = document.createElement("span");
+      wrapper.className = "odometer-digit";
+      wrapper.setAttribute("aria-hidden", "true");
+      if (previousDigit === nextDigit) {
+        wrapper.textContent = char;
+      } else {
+        const track = document.createElement("span");
+        track.className = "odometer-track";
+        const sequence = [previousDigit];
+        let current = previousDigit;
+        while (current !== nextDigit && sequence.length < 11) {
+          current = (current + direction + 10) % 10;
+          sequence.push(current);
+        }
+        for (const digit of sequence) {
+          const item = document.createElement("span");
+          item.textContent = String(digit);
+          track.append(item);
+        }
+        wrapper.append(track);
+        digitNodes.push(track);
+      }
+      element.append(wrapper);
+    }
+
+    element.replaceChildren(...Array.from(element.childNodes));
+    element.dataset.odometerValue = String(nextValue);
+    element.setAttribute("aria-label", formatted);
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      for (const track of digitNodes) {
+        track.style.transform = "translateY(-" + (track.children.length - 1) + "em)";
+        track.style.transition = "none";
+      }
+      return;
+    }
+    requestAnimationFrame(() => {
+      for (const track of digitNodes) {
+        track.style.transform = "translateY(-" + (track.children.length - 1) + "em)";
+      }
+    });
+  };
+
   const readJson = async (response: Response): Promise<unknown> => {
     const body = await response.text();
     try {
@@ -1785,12 +1867,12 @@ function startApp(root: HTMLDivElement) {
 
   const renderGameweekPlan = (plan: GameweekPlan) => {
     if (activePage === "planner") void loadGameweekDeadline(plan.gameweek);
-    setText("stat-overall-points", plan.overall_points?.toLocaleString() ?? "—");
-    setText("stat-rank", plan.rank?.toLocaleString() ?? "—");
+    setOdometer("stat-overall-points", plan.overall_points);
+    setOdometer("stat-rank", plan.rank);
     setText("plan-free-transfers", currentTeam?.live?.free_transfers?.toString() ?? "—");
     setText("plan-formation", plan.formation);
     setText("plan-bank", plan.bank_m === null ? "—" : `£${plan.bank_m.toFixed(1)}m`);
-    setText("plan-rank", plan.rank?.toLocaleString() ?? "—");
+    setOdometer("plan-rank", plan.rank);
     setText("plan-captain", plan.captain.player.player.name);
     setText("captain-score", plan.captain.player.recommendation_score.toFixed(1));
     setText("plan-vice", plan.captain.vice_captain
@@ -1939,8 +2021,8 @@ function startApp(root: HTMLDivElement) {
   };
 
   const renderRankAndChips = (plan: GameweekPlan) => {
-    setText("rank-page-rank", plan.rank_context.overall_rank?.toLocaleString() ?? "—");
-    setText("rank-page-points", plan.rank_context.overall_points?.toLocaleString() ?? "—");
+    setOdometer("rank-page-rank", plan.rank_context.overall_rank);
+    setOdometer("rank-page-points", plan.rank_context.overall_points);
     setText("saved-captain", plan.rank_context.saved_captain?.name ?? "—");
     setText("saved-captain-note", plan.rank_context.saved_captain
       ? "Current saved squad captain"
@@ -2457,10 +2539,10 @@ function startApp(root: HTMLDivElement) {
     const livePoints = team.live?.points ?? lastGameweek?.points ?? null;
     const liveOverallPoints = team.live?.overall_points ?? null;
     const liveOverallRank = team.live?.overall_rank ?? lastGameweek?.overall_rank ?? null;
-    setText("stat-points", livePoints === null ? "—" : String(livePoints));
+    setOdometer("stat-points", livePoints);
     setText("stat-gameweek", currentGameweek ? `GW ${currentGameweek} · in progress` : "Current FPL gameweek unavailable");
-    setText("stat-overall-points", liveOverallPoints === null ? "—" : liveOverallPoints.toLocaleString());
-    setText("stat-rank", liveOverallRank ? liveOverallRank.toLocaleString() : "—");
+    setOdometer("stat-overall-points", liveOverallPoints);
+    setOdometer("stat-rank", liveOverallRank);
     const rankTrend = document.getElementById("stat-rank-trend");
     if (rankTrend) {
       rankTrend.className = "rank-trend";
