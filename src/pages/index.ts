@@ -6,6 +6,7 @@ import { transferLabPage } from "./transfer-lab.js";
 import { fixturesPage } from "./fixtures.js";
 import { rankPage } from "./rank.js";
 import { injuriesPage } from "./injuries.js";
+import { newsInboxPage } from "./news-inbox.js";
 import { setPiecesPage } from "./set-pieces.js";
 import { formPage } from "./form.js";
 import { performancePage } from "./performance.js";
@@ -19,6 +20,7 @@ export const pageMarkup = {
   fixtures: fixturesPage,
   rank: rankPage,
   injuries: injuriesPage,
+  newsInbox: newsInboxPage,
   setPieces: setPiecesPage,
   form: formPage,
   performance: performancePage,
