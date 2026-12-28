@@ -2604,7 +2604,7 @@ function startApp(root: HTMLDivElement) {
         card.append(heading,body);advice.append(card);
       };
       for(const [key,label] of remaining){
-        const deadlineNote=firstSet?" Use this before the GW19 deadline; the renewed set starts at GW20.":"";
+        const deadlineNote="";
         if(key==="3xc"){
           add(label+" · recommended target", "Triple Captain "+bestCaptain.player.name+" in GW"+bestCaptainGw+". "+(bestDouble?"Their team has a confirmed multiple-fixture window in the available FPL fixture data.":"This is the strongest named captain option in the current planner horizon; re-check when later fixtures and team news are published.")+deadlineNote,Boolean(firstSet&&currentGw>=18));
         }
