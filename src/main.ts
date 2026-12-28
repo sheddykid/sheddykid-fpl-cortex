@@ -2161,7 +2161,28 @@ function startApp(root: HTMLDivElement) {
   const loadWatchlist = async () => {
     try {
       const plan = await getGameweekPlan();
-      renderRecommendedWatchlist((plan as any).recommended_watchlist ?? []);
+      let recommendations = (plan as any).recommended_watchlist ?? [];
+      if (!recommendations.length) {
+        const squad = currentTeam?.latest_snapshot?.squad ?? [];
+        const ownedIds = new Set(squad.map(slot => slot.player?.fpl_player_id).filter(Boolean));
+        const positionNames = ["goalkeeper","defender","midfielder","forward"];
+        const positionIds = [...new Set(squad.map(slot => slot.player?.element_type).filter(Boolean))];
+        const fallback = await Promise.all(positionIds.map(async positionId => {
+          const result = playerDirectorySchema.safeParse(await callMcpTool("list_players", {
+            position:positionNames[Number(positionId)-1], availability_filter:"available", page:1, page_size:30, sort_by:"points", sort_direction:"desc"
+          }));
+          if (!result.success) return [];
+          const candidates = result.data.players.filter(player => !ownedIds.has(player.player_id)).slice(0,3);
+          const outgoing = squad.find(slot => slot.player?.element_type===positionId)?.player?.web_name ?? "your squad";
+          return candidates.map(player => ({
+            player:{id:player.player_id,name:player.name,team:player.team,price_m:player.price_m},
+            outgoing:{name:outgoing},source:"Same-position shortlist",score_gain:null,urgency:"monitor",
+            reason:"Fallback shortlist: available same-position players ranked by current season points. Budget and transfer gain still need a dedicated transfer test."
+          }));
+        }));
+        recommendations = fallback.flat();
+      }
+      renderRecommendedWatchlist(recommendations);
     } catch (error) {
       renderRecommendedWatchlist([]);
       setPageNotice(error instanceof Error ? error.message : "Cortex recommendations are temporarily unavailable.", "error");
