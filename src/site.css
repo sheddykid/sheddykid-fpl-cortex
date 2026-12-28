@@ -1885,15 +1885,16 @@ td:first-child {
 .fpl-trend-arrow-down { color: #c43d3d; }
 .fpl-trend-arrow-level { color: var(--muted); }
 .fpl-trend-chart-wrap {
+  width: 100%;
+  min-width: 0;
   margin: 17px -4px 0;
-  max-width: 100%;
-  overflow-x: auto;
-  overscroll-behavior-x: contain;
+  overflow: hidden;
 }
 .fpl-trend-chart-svg {
   display: block;
   width: 100%;
-  min-width: 650px;
+  min-width: 0;
+  max-width: 100%;
   height: auto;
   overflow: visible;
 }
