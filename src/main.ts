@@ -2269,6 +2269,7 @@ function startApp(root: HTMLDivElement) {
         comparison: z.object({ position:z.string(), peer_pool_size:z.number(), squad_position_count:z.number(), weakest_current_player:playerCardSchema.nullable(), weakest_current_player_score:z.number().nullable(), selected_player_id:z.number().nullable().optional(), score_difference:z.number().nullable(), verdict:z.string() }),
         metric_breakdown:z.array(z.object({metric:z.string(),percentile:z.number(),weight:z.number()})),
         defcon_matches:z.number().nullable().optional(),
+        defcon_threshold:z.number().nullable().optional(),
         similar_players:z.array(z.object({player:playerCardSchema,similarity:z.number()})),
         injury_return_signal:z.object({returned_from_injury:z.boolean(),recent_minutes:z.number(),previous_five_minutes:z.number(),availability_probability:z.number()}),
         methodology:z.string()
@@ -2301,7 +2302,7 @@ function startApp(root: HTMLDivElement) {
       ratingPanel.append(ratingValue,ratingLabel);
       const statGrid = document.createElement("div"); statGrid.className = "player-profile-stats";
       const stat = (label:string,value:string) => { const item=document.createElement("div"); const name=document.createElement("span"); name.textContent=label; const amount=document.createElement("strong"); amount.textContent=value; item.append(name,amount); return item; };
-      statGrid.append(stat("Clean sheets",String((response.player as any).clean_sheets ?? "—")),stat("DefCon matches",response.defcon_matches == null ? "Not available" : String(response.defcon_matches)),stat("Points / game",response.player.points_per_game.toFixed(1)),stat("Minutes",response.player.minutes.toLocaleString()),stat("Bonus",String(response.player.bonus ?? 0)),stat("Selected by",response.player.ownership_pct.toFixed(1)+"%"),stat("Availability",response.player.chance_of_playing_next_round===null?"Unknown":response.player.chance_of_playing_next_round+"%"));
+      statGrid.append(stat("Clean sheets",String((response.player as any).clean_sheets ?? "—")),stat(`DEFCON matches (≥${response.defcon_threshold ?? (response.player.position === "Defender" ? 10 : 12)})`,response.defcon_matches == null ? "Not available" : String(response.defcon_matches)),stat("Points / game",response.player.points_per_game.toFixed(1)),stat("Minutes",response.player.minutes.toLocaleString()),stat("Bonus",String(response.player.bonus ?? 0)),stat("Selected by",response.player.ownership_pct.toFixed(1)+"%"),stat("Availability",response.player.chance_of_playing_next_round===null?"Unknown":response.player.chance_of_playing_next_round+"%"));
       const analysisBlock=document.createElement("div"); analysisBlock.className="player-profile-analysis";
       const analysisTitle=document.createElement("p"); analysisTitle.className="eyebrow"; analysisTitle.textContent="TEAM-SPECIFIC REPLACEMENT CHECK";
       const analysisText=document.createElement("p");
