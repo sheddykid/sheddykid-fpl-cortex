@@ -1919,7 +1919,7 @@ function startApp(root: HTMLDivElement) {
         return;
       }
       if (page === "form") return;
-      if (page === "performance") { renderPerformanceReview(); if (currentTeam) renderDataConfidence(currentTeam); return; }
+      if (page === "performance") { renderPerformanceReview(); if (currentTeam) renderDataConfidence(currentTeam); await loadTransferDecisionHistory(); if (fplTrendLoadedManagerId !== selectedManagerId) await loadFplTrend(); return; }
       if (page === "watchlist") { await loadWatchlist(); return; }
       if (page === "transfer-lab") {
         await loadTransferLab();
