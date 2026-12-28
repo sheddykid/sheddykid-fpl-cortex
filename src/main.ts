@@ -1087,7 +1087,7 @@ function startApp(root: HTMLDivElement) {
           <a class="brand" href="/">
             <span class="brand-mark">FC</span><span>FPL CORTEX</span>
           </a>
-          <span id="topbar-team-name" class="topbar-team-name" aria-label="Linked FPL team"></span><span id="topbar-gameweek" class="topbar-gameweek">GW —</span>
+          <span id="topbar-team-name" class="topbar-team-name" aria-label="Linked FPL team"></span>
         </header>
 
         <div class="dashboard-layout">
