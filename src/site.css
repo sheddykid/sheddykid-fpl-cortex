@@ -2177,3 +2177,13 @@ td:first-child {
 .chip-advice-item{padding:12px;border:1px solid var(--line);border-radius:9px;background:var(--surface-soft)}
 .chip-advice-item strong{color:var(--strong);font-size:12px}
 .chip-advice-item p{margin:5px 0 0;color:var(--muted);font-size:11px;line-height:1.55}
+
+.player-fit-metric{display:grid;grid-template-columns:minmax(0,1fr) 52px;gap:6px 12px;align-items:center;margin:9px 0;font-size:11px}
+.player-fit-metric>span:first-child{text-transform:capitalize;color:var(--text)}
+.player-fit-metric strong{text-align:right;color:var(--strong);font-variant-numeric:tabular-nums}
+.player-fit-track{grid-column:1/-1;height:5px;overflow:hidden;border-radius:8px;background:var(--line)}
+.player-fit-track>span{display:block;height:100%;border-radius:8px;background:var(--accent)}
+.chip-strategy-advice{display:grid;gap:10px}
+.chip-advice-item{padding:12px;border:1px solid var(--line);border-radius:9px;background:var(--surface-soft)}
+.chip-advice-item strong{color:var(--strong);font-size:12px}
+.chip-advice-item p{margin:5px 0 0;color:var(--muted);font-size:11px;line-height:1.55}
