@@ -100,6 +100,8 @@ export async function syncManager(managerId: number, ownerUserId?: string): Prom
         team_id: teamIdByFplId.get(p.team) ?? null, element_type: p.element_type,
         now_cost_tenths: p.now_cost, status: p.status,
         chance_of_playing_next_round: p.chance_of_playing_next_round,
+        news: p.news ?? "",
+        news_added_at: p.news_added ?? null,
         minutes: p.minutes ?? 0, total_points: p.total_points ?? 0,
         form: asNumber(p.form), points_per_game: asNumber(p.points_per_game),
         selected_by_percent: asNumber(p.selected_by_percent),
