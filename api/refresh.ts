@@ -41,15 +41,52 @@ async function refreshGlobalData() {
     await checked(db.from("teams").upsert(teamRows, { onConflict: "season_id,fpl_team_id" }));
   }
 
+  const asNumber = (value: unknown) => value === null || value === undefined || value === ""
+    ? null
+    : Number.isFinite(Number(value)) ? Number(value) : null;
   const playerRows = bootstrap.elements.flatMap(player => {
     const existing = playerByFplId.get(Number(player.id));
     if (!existing) return [];
     return [{
       ...existing,
+      team_id: teamByFplId.get(Number(player.team))?.id ?? existing.team_id,
+      now_cost_tenths: player.now_cost ?? existing.now_cost_tenths,
       status: player.status ?? existing.status,
       chance_of_playing_next_round: player.chance_of_playing_next_round ?? null,
       news: player.news ?? "",
       news_added_at: player.news_added ?? null,
+      minutes: player.minutes ?? 0,
+      total_points: player.total_points ?? 0,
+      form: asNumber(player.form),
+      points_per_game: asNumber(player.points_per_game),
+      selected_by_percent: asNumber(player.selected_by_percent),
+      penalties_order: player.penalties_order ?? null,
+      corners_and_indirect_freekicks_order: player.corners_and_indirect_freekicks_order ?? null,
+      direct_freekicks_order: player.direct_freekicks_order ?? null,
+      goals_scored: player.goals_scored ?? 0,
+      assists: player.assists ?? 0,
+      clean_sheets: player.clean_sheets ?? 0,
+      goals_conceded: player.goals_conceded ?? 0,
+      own_goals: player.own_goals ?? 0,
+      penalties_saved: player.penalties_saved ?? 0,
+      penalties_missed: player.penalties_missed ?? 0,
+      yellow_cards: player.yellow_cards ?? 0,
+      red_cards: player.red_cards ?? 0,
+      saves: player.saves ?? 0,
+      bonus: player.bonus ?? 0,
+      bps: player.bps ?? 0,
+      starts: player.starts ?? 0,
+      expected_goals: asNumber(player.expected_goals),
+      expected_assists: asNumber(player.expected_assists),
+      expected_goal_involvements: asNumber(player.expected_goal_involvements),
+      expected_goals_conceded: asNumber(player.expected_goals_conceded),
+      ict_index: asNumber(player.ict_index),
+      influence: asNumber(player.influence),
+      creativity: asNumber(player.creativity),
+      threat: asNumber(player.threat),
+      tackles: player.tackles ?? 0,
+      recoveries: player.recoveries ?? 0,
+      clearances_blocks_interceptions: player.clearances_blocks_interceptions ?? 0,
       source_updated_at: new Date().toISOString()
     }];
   });
