@@ -2196,3 +2196,10 @@ td:first-child {
 .topbar-gw-unit strong{color:var(--text);font-size:12px}
 .chip-advice-urgent{border-color:#c69a3c;background:rgb(198 154 60 / 12%)}
 @media(max-width:600px){.topbar-team-name{display:none}.topbar-gameweek{margin-left:auto;font-size:11px;padding:6px 8px}}
+
+/* Keep the rank movement arrow locked beside the rank value. */
+.stat-card strong:has(#stat-rank){display:inline-flex;align-items:center;gap:6px;white-space:nowrap;max-width:100%;}
+#stat-rank{display:inline-block;flex:0 1 auto;min-width:0;white-space:nowrap;}
+#stat-rank-trend{display:inline-flex;flex:0 0 20px;vertical-align:middle;}
+.player-compare-label{display:block;margin:12px 0 6px;color:var(--muted);font-size:11px;font-weight:650;}
+.player-compare-select{width:100%;max-width:280px;padding:9px 11px;border:1px solid var(--line);border-radius:8px;background:var(--surface-soft);color:var(--text);font:inherit;font-size:12px;}
