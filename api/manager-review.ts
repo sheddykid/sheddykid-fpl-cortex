@@ -22,7 +22,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if(!bootstrapResponse.ok||!historyResponse.ok)return res.status(502).json({error:"Official FPL review data is temporarily unavailable."});
     const [bootstrap,history]=await Promise.all([bootstrapResponse.json(),historyResponse.json()]);
     const finished=(bootstrap.events??[]).filter((event:any)=>event.finished).map((event:any)=>Number(event.id));
-    const weeks=(history.current??[]).filter((week:any)=>finished.includes(Number(week.event))).slice(-6);
+    const weeks=(history.current??[]).filter((week:any)=>finished.includes(Number(week.event))).sort((a:any,b:any)=>Number(a.event)-Number(b.event)).slice(-1);
     const reviews=await Promise.all(weeks.map(async(week:any)=>{
       const [picksResponse,liveResponse]=await Promise.all([
         fetch(API+`/entry/${managerId}/event/${week.event}/picks/`,{headers,cache:"no-store"}),
