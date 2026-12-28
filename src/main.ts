@@ -1999,7 +1999,7 @@ function startApp(root: HTMLDivElement) {
       entries.push({
         player_id: player.player_id, name: player.name, team: player.team, position: player.position,
         price_m: player.price_m, form: player.form, total_points: player.total_points,
-        status: player.status, chance: typeof player.chance_of_playing_next_round === "number" ? player.chance_of_playing_next_round : null,
+        status: String(player.status), chance: player.chance_of_playing_next_round == null ? null : Number(player.chance_of_playing_next_round),
         added_at: new Date().toISOString(), alerts: []
       });
     }
