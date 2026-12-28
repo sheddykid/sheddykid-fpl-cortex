@@ -192,7 +192,7 @@ export async function syncManager(managerId: number, ownerUserId?: string): Prom
       return [{
         manager_season_id: managerSeason.id, gameweek: t.event,
         player_out_season_id: outId, player_in_season_id: inId,
-        selling_price_tenths: t.sell_price, purchase_price_tenths: t.buy_price,
+        selling_price_tenths: t.element_out_cost ?? null, purchase_price_tenths: t.element_in_cost ?? null,
         transfer_time: t.time, source_payload: t
       }];
     });
