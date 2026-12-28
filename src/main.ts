@@ -355,13 +355,13 @@ const pageNavigation: Array<{ id: PageId; label: string; section: string }> = [
   { id: "planner", label: "Gameweek planner", section: "Workspace" },
   { id: "players", label: "All players", section: "Squad tools" },
   { id: "transfer-lab", label: "Transfer lab", section: "Squad tools" },
+  { id: "watchlist", label: "Watchlist", section: "Squad tools" },
   { id: "fixtures", label: "Fixtures & teams", section: "Analysis" },
   { id: "rank", label: "Rank & chips", section: "Analysis" },
   { id: "injuries", label: "Injury watch", section: "Analysis" },
   { id: "set-pieces", label: "Set pieces", section: "Analysis" },
   { id: "form", label: "Player form", section: "Analysis" },
-  { id: "performance", label: "Performance review", section: "Analysis" },
-  { id: "watchlist", label: "Watchlist", section: "Squad tools" }
+  { id: "performance", label: "Performance review", section: "Analysis" }
 ];
 
 if (supabaseUrl && supabasePublishableKey && location.pathname === "/oauth/consent") {
@@ -1839,7 +1839,7 @@ function startApp(root: HTMLDivElement) {
         return;
       }
       if (page === "form") return;
-      if (page === "performance") { renderPerformanceReview(); renderDataConfidence(currentTeam!); return; }
+      if (page === "performance") { renderPerformanceReview(); if (currentTeam) renderDataConfidence(currentTeam); return; }
       if (page === "watchlist") { await loadWatchlist(); return; }
       if (page === "transfer-lab") {
         await loadTransferLab();
@@ -1977,7 +1977,7 @@ function startApp(root: HTMLDivElement) {
       row.append(watchCell);
       body.append(row);
     }
-    if (!directory.players.length) appendEmptyRow(body, "No players match these filters.", 9);
+    if (!directory.players.length) appendEmptyRow(body, "No players match these filters.", 10);
     setText("player-results-title", `${directory.total.toLocaleString()} players`);
     setText("player-page-label", `Page ${directory.page} of ${directory.total_pages}`);
     const previous = document.getElementById("players-prev");
