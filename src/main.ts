@@ -1277,7 +1277,7 @@ function startApp(root: HTMLDivElement) {
                     <ul id="used-chips" class="insight-list insight-list-plain"></ul>
                   </section>
 <section class="content-card page-card"><div class="card-heading"><div><p class="eyebrow">CHIP PLANNING</p><h3>When to use your remaining chips</h3></div></div><div id="chip-strategy-advice" class="chip-strategy-advice"><p class="muted">Evaluating chip opportunities…</p></div></section>
-                  <section class="content-card page-card"><div class="card-heading"><div><p class="eyebrow">CHIP PLANNING</p><h3>When to use your remaining chips</h3></div></div><div id="chip-strategy-advice" class="chip-strategy-advice"><p class="muted">Evaluating chip opportunities…</p></div></section>
+                  
                   <section class="content-card page-card">
                     <div class="card-heading"><div><p class="eyebrow">LOW OWNERSHIP</p><h3>Differentials in your saved squad</h3></div></div>
                     <div class="table-wrap"><table><thead><tr><th>Player</th><th>Club</th><th>Selected</th><th>Score</th><th>Availability</th></tr></thead><tbody id="differentials-body"></tbody></table></div>
@@ -1499,7 +1499,33 @@ function startApp(root: HTMLDivElement) {
         if (sort instanceof HTMLSelectElement) { playerSortField = sort.value; playerSortDirection = "desc"; }
         playerDirectoryPage = 1; void loadPlayerDirectory();
       }, 250);
-    };
+ 
+     const advice = document.getElementById("chip-strategy-advice");
+     if (advice) {
+       advice.replaceChildren();
+       const used = new Set(plan.chips.used_chips.map(chip => chip.chip.toLowerCase().replaceAll("_","")));
+       const remaining = [["wildcard","Wildcard"],["freehit","Free Hit"],["bboost","Bench Boost"],["3xc","Triple Captain"]].filter(([key]) => !used.has(key));
+       const doubles = plan.chips.upcoming_fixture_counts.filter(gw => gw.fixtures.some(item => item.fixture_count > 1));
+       const captain = plan.captain.player.player;
+       const captainDouble = doubles.find(gw => gw.fixtures.some(item => item.team === captain.team));
+       const injured = plan.injury_watch.length;
+       const reliableBench = plan.bench.filter(item => item.availability_probability >= 0.75).length;
+       const add = (title:string, detail:string) => {
+         const card=document.createElement("div"); card.className="chip-advice-item";
+         const heading=document.createElement("strong"); heading.textContent=title;
+         const body=document.createElement("p"); body.textContent=detail;
+         card.append(heading,body); advice.append(card);
+       };
+       for (const [key,label] of remaining) {
+         if (key==="wildcard") add(label,injured>=4 ? "Consider only if several flagged players create problems across multiple positions. Verify injury news and squad structure before activating." : "Hold for a wider squad rebuild; current injury flags alone do not justify using it.");
+         if (key==="freehit") add(label,doubles.length ? "A double-gameweek appears in GW"+doubles[0].gameweek+". Check whether your squad also has blanks before deciding; a double alone is not enough." : "Save for a confirmed blank or major fixture disruption when several starters are unavailable.");
+         if (key==="bboost") add(label,reliableBench>=3 ? "Your bench has "+reliableBench+" players at 75%+ availability. Wait until all four have secure minutes and favourable fixtures." : "Hold until all four bench players have reliable minutes, high availability and favourable fixtures.");
+         if (key==="3xc") add(label,captainDouble ? "Potential captain: "+captain.name+" in GW"+captainDouble.gameweek+" if his team has multiple fixtures. Confirm starts and fitness first." : "No double-gameweek captain opportunity is visible in the next three gameweeks. Keep the chip unused for now.");
+       }
+       if (!remaining.length) add("All chips used","FPL's chip history shows no remaining chips.");
+       const note=document.createElement("p"); note.className="muted small"; note.textContent="Rolling recommendation based on the next three gameweeks and current squad data. Recheck after fixture announcements and team news."; advice.append(note);
+     }
+   };
     document.getElementById("players-search-form")?.addEventListener("submit", event => { event.preventDefault(); schedulePlayerFilter(); });
     document.getElementById("player-search")?.addEventListener("input", schedulePlayerFilter);
     ["player-position","player-team","player-availability","player-sort"].forEach(id => document.getElementById(id)?.addEventListener("change", schedulePlayerFilter));
