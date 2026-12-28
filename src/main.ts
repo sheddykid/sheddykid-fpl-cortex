@@ -296,6 +296,29 @@ const setPieceReportSchema = z.object({
   note: z.string().optional()
 }).passthrough();
 
+
+const fplTrendSchema = z.object({
+  manager: z.string(),
+  managerId: z.number().int(),
+  overallRank: z.number().nullable(),
+  previousGameweekRank: z.number().nullable(),
+  previousGameweek: z.number().nullable(),
+  nigeriaRank: z.number().nullable(),
+  nigeriaRankChange: z.number().nullable(),
+  totalPoints: z.number().nullable(),
+  profileUrl: z.string().url(),
+  updatedAt: z.string(),
+  gameweeks: z.array(z.object({
+    gameweek: z.number().int(),
+    overallRank: z.number(),
+    previousRank: z.number().nullable(),
+    points: z.number(),
+    totalPoints: z.number(),
+    isCurrent: z.boolean().optional()
+  }))
+});
+type FplTrendData = z.infer<typeof fplTrendSchema>;
+
 type PageId = "overview" | "planner" | "players" | "transfer-lab" | "fixtures" | "rank" | "injuries" | "set-pieces" | "form";
 type LinkedManager = z.infer<typeof linkedManagerSchema>;
 type TeamData = z.infer<typeof teamResponseSchema>;
@@ -421,6 +444,10 @@ function startApp(root: HTMLDivElement) {
     : "overview";
   let mcpRequestId = 0;
   let mcpProtocolVersion: string | null = null;
+  let fplTrendOpen = false;
+  let fplTrendLoadedManagerId: number | null = null;
+  let fplTrendRequestVersion = 0;
+
 
   const setNotice = (id: string, message: string, kind: "info" | "success" | "error" = "info") => {
     const notice = document.getElementById(id);
@@ -687,6 +714,201 @@ function startApp(root: HTMLDivElement) {
     });
   };
 
+
+  const formatFplRank = (value: number) => new Intl.NumberFormat("en-GB").format(value);
+
+  const previousNigeriaRank = (data: FplTrendData) =>
+    data.nigeriaRank === null || data.nigeriaRankChange === null
+      ? null
+      : data.nigeriaRank + data.nigeriaRankChange;
+
+  const rankDirection = (current: number | null, baseline: number | null) => {
+    if (current === null || baseline === null || current === baseline) return "level";
+    return current < baseline ? "up" : "down";
+  };
+
+  const renderTrendRank = (valueId: string, arrowId: string, current: number | null, baseline: number | null) => {
+    setText(valueId, current === null ? "—" : `#${formatFplRank(current)}`);
+    const arrow = document.getElementById(arrowId);
+    if (!arrow) return;
+    const direction = rankDirection(current, baseline);
+    arrow.textContent = direction === "up" ? "↑" : direction === "down" ? "↓" : "";
+    arrow.className = `fpl-trend-arrow fpl-trend-arrow-${direction}`;
+    arrow.setAttribute("aria-label", direction === "up"
+      ? "Rank improved versus the previous gameweek"
+      : direction === "down"
+        ? "Rank worsened versus the previous gameweek"
+        : "Rank unchanged or comparison unavailable");
+  };
+
+  const renderFplTrendChart = (weeks: FplTrendData["gameweeks"]) => {
+    const container = document.getElementById("fpl-trend-chart");
+    if (!container) return;
+    container.replaceChildren();
+    if (!weeks.length) {
+      const empty = document.createElement("p");
+      empty.className = "muted small";
+      empty.textContent = "Your gameweek rank history will appear here once FPL publishes it.";
+      container.append(empty);
+      return;
+    }
+
+    const namespace = "http://www.w3.org/2000/svg";
+    const width = 720;
+    const height = 270;
+    const left = 66;
+    const right = 18;
+    const top = 20;
+    const bottom = 42;
+    const minRank = Math.min(...weeks.map(week => week.overallRank));
+    const maxRank = Math.max(...weeks.map(week => week.overallRank));
+    const minLog = Math.log10(Math.max(1, minRank));
+    const maxLog = Math.log10(Math.max(minRank + 1, maxRank));
+    const x = (index: number) => left + (weeks.length === 1 ? 0 : index / (weeks.length - 1)) * (width - left - right);
+    const y = (rank: number) => top + ((Math.log10(Math.max(1, rank)) - minLog) / (maxLog - minLog || 1)) * (height - top - bottom);
+    const rankColor = (current: number, previous: number | null) =>
+      previous === null || current === previous ? "#858982" : current < previous ? "#21834b" : "#c43d3d";
+    const svg = document.createElementNS(namespace, "svg");
+    svg.setAttribute("class", "fpl-trend-chart-svg");
+    svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
+    svg.setAttribute("role", "img");
+    svg.setAttribute("aria-label", "Overall rank by gameweek. Higher points on the chart indicate a better rank.");
+
+    for (let step = 0; step < 4; step += 1) {
+      const lineY = top + step * (height - top - bottom) / 3;
+      const line = document.createElementNS(namespace, "line");
+      line.setAttribute("x1", String(left));
+      line.setAttribute("x2", String(width - right));
+      line.setAttribute("y1", String(lineY));
+      line.setAttribute("y2", String(lineY));
+      line.setAttribute("stroke", "var(--line)");
+      line.setAttribute("stroke-dasharray", "3 5");
+      svg.append(line);
+
+      const label = document.createElementNS(namespace, "text");
+      label.setAttribute("x", String(left - 12));
+      label.setAttribute("y", String(lineY + 4));
+      label.setAttribute("text-anchor", "end");
+      label.setAttribute("fill", "var(--muted)");
+      label.setAttribute("font-size", "11");
+      label.textContent = formatFplRank(Math.round(Math.pow(10, minLog + (step / 3) * (maxLog - minLog))));
+      svg.append(label);
+    }
+
+    const path = document.createElementNS(namespace, "path");
+    const pathData = weeks.map((week, index) =>
+      `${index === 0 ? "M" : "L"} ${x(index)} ${y(week.overallRank)}`
+    ).join(" ");
+    path.setAttribute("d", pathData);
+    path.setAttribute("fill", "none");
+    path.setAttribute("stroke", "var(--trend-line, #345b50)");
+    path.setAttribute("stroke-width", "3");
+    path.setAttribute("stroke-linecap", "round");
+    path.setAttribute("stroke-linejoin", "round");
+    svg.append(path);
+
+    weeks.forEach((week, index) => {
+      const color = rankColor(week.overallRank, week.previousRank);
+      const group = document.createElementNS(namespace, "g");
+      const circle = document.createElementNS(namespace, "circle");
+      circle.setAttribute("cx", String(x(index)));
+      circle.setAttribute("cy", String(y(week.overallRank)));
+      circle.setAttribute("r", "4.5");
+      circle.setAttribute("fill", color);
+      circle.setAttribute("stroke", "var(--surface)");
+      circle.setAttribute("stroke-width", "2");
+      circle.setAttribute("tabindex", "0");
+      const movement = week.previousRank === null
+        ? "Rank movement: unavailable"
+        : week.overallRank === week.previousRank
+          ? "Rank movement: unchanged"
+          : week.overallRank < week.previousRank
+            ? `Rank movement: improved by ${formatFplRank(week.previousRank - week.overallRank)} places`
+            : `Rank movement: dropped by ${formatFplRank(week.overallRank - week.previousRank)} places`;
+      const tooltip = document.createElementNS(namespace, "title");
+      tooltip.textContent = `GW${week.gameweek}\nGameweek points: ${formatFplRank(week.points)}\nPrevious rank: ${week.previousRank === null ? "Unavailable" : "#" + formatFplRank(week.previousRank)}\n${week.isCurrent ? "Current rank: " : "Rank after gameweek: "}#${formatFplRank(week.overallRank)}\n${movement}\nTotal points: ${formatFplRank(week.totalPoints)}`;
+      circle.append(tooltip);
+      group.append(circle);
+
+      const gameweekLabel = document.createElementNS(namespace, "text");
+      gameweekLabel.setAttribute("x", String(x(index)));
+      gameweekLabel.setAttribute("y", String(height - 14));
+      gameweekLabel.setAttribute("text-anchor", "middle");
+      gameweekLabel.setAttribute("fill", color);
+      gameweekLabel.setAttribute("font-size", "11");
+      gameweekLabel.textContent = `GW${week.gameweek}`;
+      group.append(gameweekLabel);
+      svg.append(group);
+    });
+
+    const legend = document.createElement("div");
+    legend.className = "fpl-trend-chart-legend";
+    const better = document.createElement("span");
+    better.textContent = "↑ Better rank";
+    const scale = document.createElement("span");
+    scale.textContent = "Rank scale is logarithmic";
+    legend.append(better, scale);
+    container.append(svg, legend);
+  };
+
+  const renderFplTrend = (data: FplTrendData) => {
+    renderTrendRank("fpl-trend-overall-value", "fpl-trend-overall-arrow", data.overallRank, data.previousGameweekRank);
+    renderTrendRank("fpl-trend-nigeria-value", "fpl-trend-nigeria-arrow", data.nigeriaRank, previousNigeriaRank(data));
+    setText("fpl-trend-total-points", data.totalPoints === null ? "—" : formatFplRank(data.totalPoints));
+    renderFplTrendChart(data.gameweeks);
+    const profile = document.getElementById("fpl-trend-profile");
+    if (profile instanceof HTMLAnchorElement) profile.href = data.profileUrl;
+    const manager = document.getElementById("fpl-trend-manager");
+    if (manager) manager.textContent = data.manager;
+    const content = document.getElementById("fpl-trend-content");
+    if (content) content.hidden = false;
+    const loading = document.getElementById("fpl-trend-loading");
+    if (loading) loading.hidden = true;
+    const error = document.getElementById("fpl-trend-error");
+    if (error) error.hidden = true;
+  };
+
+  const loadFplTrend = async () => {
+    if (selectedManagerId === null) return;
+    const managerId = selectedManagerId;
+    const requestVersion = ++fplTrendRequestVersion;
+    const loading = document.getElementById("fpl-trend-loading");
+    const content = document.getElementById("fpl-trend-content");
+    const error = document.getElementById("fpl-trend-error");
+    if (loading) loading.hidden = false;
+    if (content) content.hidden = true;
+    if (error) error.hidden = true;
+    try {
+      const response = fplTrendSchema.safeParse(await fetchApi("/api/fpl-trend", {
+        method: "POST",
+        body: JSON.stringify({ team_id: managerId })
+      }));
+      if (!response.success) throw new Error("The FPL trend service returned an unexpected response.");
+      if (requestVersion !== fplTrendRequestVersion || managerId !== selectedManagerId) return;
+      fplTrendLoadedManagerId = managerId;
+      renderFplTrend(response.data);
+    } catch (errorValue) {
+      if (requestVersion !== fplTrendRequestVersion || managerId !== selectedManagerId) return;
+      if (loading) loading.hidden = true;
+      if (content) content.hidden = true;
+      if (error) {
+        error.hidden = false;
+        error.textContent = errorValue instanceof Error ? errorValue.message : "Could not load your FPL history.";
+      }
+    }
+  };
+
+  const toggleFplTrend = () => {
+    fplTrendOpen = !fplTrendOpen;
+    const button = document.getElementById("fpl-trend-toggle");
+    const panel = document.getElementById("fpl-trend-panel");
+    if (button) button.setAttribute("aria-expanded", String(fplTrendOpen));
+    if (panel) panel.hidden = !fplTrendOpen;
+    if (fplTrendOpen && selectedManagerId !== null && fplTrendLoadedManagerId !== selectedManagerId) {
+      void loadFplTrend();
+    }
+  };
+
   const renderDashboard = () => {
     if (!session) {
       renderAuth();
@@ -756,6 +978,33 @@ function startApp(root: HTMLDivElement) {
                       <button id="link-team-button" class="button button-primary" type="submit">Connect team</button>
                     </form>
                     <p id="manager-notice" class="notice" role="status" aria-live="polite"></p>
+                  </section>
+                  <section class="fpl-trend-widget">
+                    <button id="fpl-trend-toggle" class="fpl-trend-trigger" type="button" aria-expanded="false" aria-controls="fpl-trend-panel">
+                      <span class="fpl-trend-trigger-label"><span class="fpl-trend-trigger-mark">↗</span> FPL season trend</span>
+                      <span class="fpl-trend-trigger-chevron" aria-hidden="true">⌄</span>
+                    </button>
+                    <section id="fpl-trend-panel" class="fpl-trend-panel" hidden aria-live="polite">
+                      <div class="fpl-trend-panel-heading">
+                        <div>
+                          <span class="fpl-trend-eyebrow">SEASON IN PROGRESS</span>
+                          <h3>Overall rank journey</h3>
+                          <p>Your live rank compared with the previous completed gameweek.</p>
+                          <span id="fpl-trend-manager" class="sr-only"></span>
+                        </div>
+                      </div>
+                      <div id="fpl-trend-loading" class="fpl-trend-loading" hidden>Loading your FPL history…</div>
+                      <p id="fpl-trend-error" class="fpl-trend-error" role="alert" hidden></p>
+                      <div id="fpl-trend-content" hidden>
+                        <div class="fpl-trend-stats">
+                          <div><span>Current overall rank</span><strong class="fpl-trend-rank"><span id="fpl-trend-overall-value">—</span><span id="fpl-trend-overall-arrow" class="fpl-trend-arrow"></span></strong></div>
+                          <div><span>Nigeria rank</span><strong class="fpl-trend-rank"><span id="fpl-trend-nigeria-value">—</span><span id="fpl-trend-nigeria-arrow" class="fpl-trend-arrow"></span></strong></div>
+                          <div><span>Total points</span><strong id="fpl-trend-total-points">—</strong></div>
+                        </div>
+                        <div id="fpl-trend-chart" class="fpl-trend-chart-wrap"></div>
+                        <div class="fpl-trend-footer"><a id="fpl-trend-profile" href="https://fantasy.premierleague.com/" target="_blank" rel="noreferrer">View my FPL profile ↗</a></div>
+                      </div>
+                    </section>
                   </section>
                   <div class="stat-grid">
                     <article class="stat-card"><span class="stat-label">Present gameweek</span><strong id="stat-points">—</strong><span id="stat-gameweek" class="stat-footnote">Current FPL gameweek</span></article>
@@ -957,6 +1206,7 @@ function startApp(root: HTMLDivElement) {
     document.getElementById("theme-toggle")?.addEventListener("click", () => {
       applyTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
     });
+    document.getElementById("fpl-trend-toggle")?.addEventListener("click", toggleFplTrend);
     const managerSelect = document.getElementById("manager-select");
     managerSelect?.addEventListener("change", event => {
       const target = event.currentTarget;
@@ -967,6 +1217,15 @@ function startApp(root: HTMLDivElement) {
         return;
       }
       selectedManagerId = managerId;
+      fplTrendLoadedManagerId = null;
+      fplTrendRequestVersion += 1;
+      const trendContent = document.getElementById("fpl-trend-content");
+      const trendError = document.getElementById("fpl-trend-error");
+      const trendLoading = document.getElementById("fpl-trend-loading");
+      if (trendContent) trendContent.hidden = true;
+      if (trendError) trendError.hidden = true;
+      if (trendLoading) trendLoading.hidden = true;
+      if (fplTrendOpen) void loadFplTrend();
       gameweekPlan = null;
       gameweekPlanPromise = null;
       transferLabSquad = null;
