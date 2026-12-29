@@ -3038,15 +3038,46 @@ ${pageMarkup.performance}
       }
       if(countdown){
         const seconds=Math.max(0,Math.ceil((deadline-now)/1000));
-        const updateCountdownDigit=(id:string,value:number)=>{
-          const digit=document.getElementById(id);
-          // Seed one step ahead so the first rendered value also rolls into place.
-          if(digit && digit.dataset.odometerValue===undefined) digit.dataset.odometerValue=String(value+1);
-          setOdometer(id,value);
+        const updateCountdownOdometer=(id:string,value:number)=>{
+          const element=document.getElementById(id);
+          if(!element)return;
+          const next=String(value).padStart(2,"0");
+          const previous=element.dataset.countdownDigits ?? String(value+1).padStart(2,"0");
+          const output=document.createDocumentFragment();
+          const tracks:HTMLElement[]=[];
+          for(let index=0;index<next.length;index+=1){
+            const from=Number(previous[index] ?? next[index]);
+            const to=Number(next[index]);
+            const wrapper=document.createElement("span");
+            wrapper.className="odometer-digit";
+            wrapper.setAttribute("aria-hidden","true");
+            if(from===to){wrapper.textContent=next[index];}
+            else{
+              const track=document.createElement("span");
+              track.className="odometer-track";
+              const sequence=[from];
+              let digit=from;
+              while(digit!==to && sequence.length<11){digit=(digit+9)%10;sequence.push(digit);}
+              for(const number of sequence){
+                const cell=document.createElement("span");
+                cell.textContent=String(number);
+                track.append(cell);
+              }
+              wrapper.append(track);
+              tracks.push(track);
+            }
+            output.append(wrapper);
+          }
+          element.replaceChildren(output);
+          element.dataset.countdownDigits=next;
+          element.setAttribute("aria-label",next);
+          requestAnimationFrame(()=>{
+            for(const track of tracks)track.style.transform="translateY(-"+(track.children.length-1)+"em)";
+          });
         };
-        updateCountdownDigit("topbar-gw-hours",Math.floor(seconds/3600));
-        updateCountdownDigit("topbar-gw-minutes",Math.floor((seconds%3600)/60));
-        updateCountdownDigit("topbar-gw-seconds",seconds%60);
+        updateCountdownOdometer("topbar-gw-hours",Math.floor(seconds/3600));
+        updateCountdownOdometer("topbar-gw-minutes",Math.floor((seconds%3600)/60));
+        updateCountdownOdometer("topbar-gw-seconds",seconds%60);
       }
     } catch {
       pill.textContent=fallbackGameweek===null?"GW —":"GW "+fallbackGameweek;
