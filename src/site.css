@@ -2213,3 +2213,20 @@ td:first-child {
 .news-priority-warning{color:#d6a44b;font-weight:750}
 .news-priority-improved{color:var(--accent);font-weight:750}
 .news-priority-update{color:var(--muted)}
+
+
+/* Separate availability-change card for each player. */
+.news-change-list{display:grid;grid-template-columns:1fr;gap:9px;margin:14px 0 18px}
+.news-change-item{padding:12px 14px;border:1px solid var(--line);border-left:3px solid var(--muted);border-radius:9px;background:var(--surface-soft)}
+.news-change-item.news-change-urgent{border-left-color:var(--danger)}
+.news-change-item.news-change-warning{border-left-color:#d6a44b}
+.news-change-item.news-change-improved{border-left-color:var(--accent)}
+.news-change-heading{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.news-change-heading strong{color:var(--strong);font-size:13px}
+.news-change-severity{font-size:10px;font-weight:750;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
+.news-change-urgent .news-change-severity{color:var(--danger)}
+.news-change-warning .news-change-severity{color:#d6a44b}
+.news-change-improved .news-change-severity{color:var(--accent)}
+.news-change-item p{margin:6px 0 4px;color:var(--text);font-size:12px;line-height:1.5}
+.news-change-team{color:var(--muted);font-size:10px}
+.news-change-empty{margin:12px 0;color:var(--muted);font-size:12px}
