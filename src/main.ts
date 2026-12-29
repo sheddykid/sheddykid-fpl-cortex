@@ -3012,14 +3012,16 @@ ${pageMarkup.performance}
       const active=gameweekTickerEvents.find(event=>event.is_current);
       const next=gameweekTickerEvents.find(event=>event.is_next)
         ?? gameweekTickerEvents
-          .filter(event=>event.deadline_time && new Date(event.deadline_time).getTime()>now)
-          .sort((a,b)=>new Date(a.deadline_time!).getTime()-new Date(b.deadline_time!).getTime())[0];
+          .filter(event=>event.deadline_time)
+          .sort((a,b)=>new Date(a.deadline_time!).getTime()-new Date(b.deadline_time!).getTime())
+          .find(event=>new Date(event.deadline_time!).getTime()>now);
       const deadline=next?.deadline_time ? new Date(next.deadline_time).getTime() : NaN;
       const nextGw=next?.id ?? null;
-      // Keep the next-gameweek countdown visible for the entire pre-deadline period,
-      // not just the final hour.
-      const countdown=Number.isFinite(deadline)&&nextGw!==null&&deadline>now;
-      const displayGw=countdown?nextGw:(deadline<=now&&nextGw!==null?nextGw:(active?.id??fallbackGameweek));
+      // Show only the active gameweek normally. Switch to the upcoming gameweek
+      // only during the final hour before its deadline.
+      const remaining=deadline-now;
+      const countdown=Number.isFinite(deadline)&&nextGw!==null&&remaining>0&&remaining<=60*60_000;
+      const displayGw=countdown?nextGw:(Number.isFinite(deadline)&&nextGw!==null&&remaining<=0?nextGw:(active?.id??fallbackGameweek));
       const mode=String(countdown);
       if(pill.dataset.gameweek!==String(displayGw)||pill.dataset.countdown!==mode){
         pill.replaceChildren();
