@@ -1,4 +1,5 @@
 import type { VercelRequest, VercelResponse } from "../src/vercel-types.js";
+import { createPublicKey, verify as verifySignature } from "node:crypto";
 import { metric } from "@vercel/functions";
 import { checked, getDb } from "../src/fpl/db.js";
 import { fplGet } from "../src/fpl/api.js";
@@ -7,6 +8,49 @@ import { syncManager } from "../src/fpl/sync.js";
 export const config = { maxDuration: 300 };
 
 type Bootstrap = { events: any[]; teams: any[]; elements: any[] };
+type GitHubOidcClaims = {
+  iss?: string; aud?: string | string[]; exp?: number; nbf?: number;
+  repository?: string; ref?: string; event_name?: string; workflow_ref?: string;
+};
+let githubJwksCache: { expiresAt: number; keys: any[] } | null = null;
+
+async function isAuthorizedGitHubSchedule(token: string): Promise<boolean> {
+  try {
+    const parts = token.split(".");
+    if (parts.length !== 3) return false;
+    const decode = (value: string) => JSON.parse(Buffer.from(value, "base64url").toString("utf8"));
+    const header = decode(parts[0]);
+    const claims = decode(parts[1]) as GitHubOidcClaims;
+    if (header.alg !== "RS256" || typeof header.kid !== "string") return false;
+    const now = Math.floor(Date.now() / 1000);
+    const audience = Array.isArray(claims.aud) ? claims.aud : [claims.aud];
+    if (claims.iss !== "https://token.actions.githubusercontent.com"
+      || !audience.includes("fpl-cortex-refresh")
+      || Number(claims.exp ?? 0) <= now
+      || Number(claims.nbf ?? 0) > now
+      || claims.repository !== "sheddykid/sheddykid-fpl-cortex"
+      || claims.ref !== "refs/heads/main"
+      || !["schedule", "workflow_dispatch"].includes(String(claims.event_name))
+      || claims.workflow_ref !== "sheddykid/sheddykid-fpl-cortex/.github/workflows/fpl-refresh.yml@refs/heads/main") {
+      return false;
+    }
+    if (!githubJwksCache || githubJwksCache.expiresAt <= Date.now()) {
+      const response = await fetch("https://token.actions.githubusercontent.com/.well-known/jwks", { cache: "no-store" });
+      if (!response.ok) return false;
+      const data = await response.json() as { keys?: any[] };
+      githubJwksCache = { keys: data.keys ?? [], expiresAt: Date.now() + 60 * 60_000 };
+    }
+    const jwk = githubJwksCache.keys.find(key => key.kid === header.kid);
+    if (!jwk) return false;
+    const publicKey = createPublicKey({ key: jwk, format: "jwk" });
+    const signed = Buffer.from(parts[0] + "." + parts[1], "utf8");
+    const signature = Buffer.from(parts[2], "base64url");
+    return verifySignature("RSA-SHA256", signed, publicKey, signature);
+  } catch {
+    return false;
+  }
+}
+
 
 async function recordInjuryChanges(bootstrap: Bootstrap, seasonId: string) {
   const db = getDb();
@@ -284,8 +328,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       res.setHeader("Allow", "GET");
       return res.status(405).json({ error: "Method not allowed." });
     }
+    const authorization = req.headers.authorization ?? "";
     const secret = process.env.CRON_SECRET;
-    if (!secret || req.headers.authorization !== "Bearer " + secret) {
+    const validVercelCron = Boolean(secret && authorization === "Bearer " + secret);
+    const bearer = authorization.startsWith("Bearer ") ? authorization.slice(7) : "";
+    const validGitHubSchedule = !validVercelCron && bearer
+      ? await isAuthorizedGitHubSchedule(bearer)
+      : false;
+    if (!validVercelCron && !validGitHubSchedule) {
       return res.status(401).json({ error: "Unauthorized scheduled refresh." });
     }
     const global = await refreshGlobalData();
