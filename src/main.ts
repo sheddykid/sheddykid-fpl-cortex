@@ -1716,7 +1716,16 @@ ${pageMarkup.performance}
         await loadTransferLab();
         return;
       }
-      if (page === "news-inbox") {\n        const parsed = injuryReportSchema.safeParse(await callMcpTool("get_injury_report"));\n        if (requestVersion !== pageRequestVersion) return;\n        if (!parsed.success) throw new Error("The player news feed returned data in an unexpected format.");\n        latestInjuryReport = parsed.data;\n        renderNewsInbox(parsed.data);\n        setPageNotice(parsed.data.caveat ?? "News is sourced from the latest available FPL availability feed. Refresh to check for changes.", "info");\n        return;\n      }\n      if (page === "injuries" || page === "set-pieces") {
+      if (page === "news-inbox") {
+        const parsed = injuryReportSchema.safeParse(await callMcpTool("get_injury_report"));
+        if (requestVersion !== pageRequestVersion) return;
+        if (!parsed.success) throw new Error("The player news feed returned data in an unexpected format.");
+        latestInjuryReport = parsed.data;
+        renderNewsInbox(parsed.data);
+        setPageNotice(parsed.data.caveat ?? "News is sourced from the latest available FPL availability feed. Refresh to check for changes.", "info");
+        return;
+      }
+      if (page === "injuries" || page === "set-pieces") {
         const toolName = page === "injuries" ? "get_injury_report" : "get_set_piece_takers";
         const response = await callMcpTool(toolName);
         if (requestVersion !== pageRequestVersion) return;
