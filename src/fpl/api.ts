@@ -9,15 +9,29 @@ async function cachedBootstrap(): Promise<any | null> {
     const db = getDb();
     const season = await checked<any>(db.from("seasons").select("id").eq("is_current", true).limit(1).maybeSingle());
     if (!season) return null;
+    // Keep the REST request target below proxy header-size limits. A single
+    // .in() containing hundreds of UUIDs can exceed Warp's request-header cap.
     const [teams, playerSeasons, fixtureRows] = await Promise.all([
-      checked<any[]>(db.from("teams").select("*").eq("season_id", season.id)),
-      checked<any[]>(db.from("player_seasons").select("*").eq("season_id", season.id)),
-      checked<any[]>(db.from("fixtures").select("*").eq("season_id", season.id))
+      checked<any[]>(db.from("teams").select(
+        "id,fpl_team_id,name,short_name,strength_overall_home,strength_overall_away,strength_attack_home,strength_attack_away,strength_defence_home,strength_defence_away"
+      ).eq("season_id", season.id)),
+      checked<any[]>(db.from("player_seasons").select(
+        "player_id,team_id,fpl_player_id,element_type,now_cost_tenths,total_points,points_per_game,selected_by_percent,minutes,goals_scored,assists,clean_sheets,bonus,form,status,chance_of_playing_next_round,news,ict_index,expected_goals,expected_assists,expected_goal_involvements,expected_goals_conceded,yellow_cards,red_cards,penalties_order,corners_and_indirect_freekicks_order,direct_freekicks_order,starts,influence,creativity,threat,saves,tackles,recoveries,clearances_blocks_interceptions"
+      ).eq("season_id", season.id)),
+      checked<any[]>(db.from("fixtures").select(
+        "gameweek,finished,kickoff_time"
+      ).eq("season_id", season.id))
     ]);
     const playerIds = [...new Set(playerSeasons.map(player => player.player_id))];
-    const players = playerIds.length
-      ? await checked<any[]>(db.from("players").select("id,first_name,second_name,web_name").in("id", playerIds))
-      : [];
+    const players: any[] = [];
+    // 100 UUIDs per request keeps URL/header size comfortably bounded.
+    for (let offset = 0; offset < playerIds.length; offset += 100) {
+      const batch = playerIds.slice(offset, offset + 100);
+      const rows = await checked<any[]>(
+        db.from("players").select("id,first_name,second_name,web_name").in("id", batch)
+      );
+      players.push(...rows);
+    }
     const teamById = new Map(teams.map(team => [team.id, team.fpl_team_id]));
     const playerById = new Map(players.map(player => [player.id, player]));
     const elements = playerSeasons.map(player => {
@@ -103,8 +117,10 @@ async function cachedFixtures(): Promise<any[] | null> {
     const season = await checked<any>(db.from("seasons").select("id").eq("is_current", true).limit(1).maybeSingle());
     if (!season) return null;
     const [teams, fixtures] = await Promise.all([
-      checked<any[]>(db.from("teams").select("*").eq("season_id", season.id)),
-      checked<any[]>(db.from("fixtures").select("*").eq("season_id", season.id))
+      checked<any[]>(db.from("teams").select("id,fpl_team_id").eq("season_id", season.id)),
+      checked<any[]>(db.from("fixtures").select(
+        "fpl_fixture_id,gameweek,team_h_id,team_a_id,difficulty_home,difficulty_away,kickoff_time,finished,team_h_score,team_a_score"
+      ).eq("season_id", season.id))
     ]);
     const teamById = new Map(teams.map(team => [team.id, team.fpl_team_id]));
     return fixtures.map(fixture => ({
