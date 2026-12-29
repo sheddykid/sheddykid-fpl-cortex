@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { availabilityProbability, chooseStartingXI, selectionScore, sellingPriceTenths } from "../src/fpl/analysis.ts";
+import { availabilityProbability, chooseStartingXI, selectSquadComparison, selectionScore, sellingPriceTenths } from "../src/fpl/analysis.ts";
 import { selectLinkedManager } from "../src/fpl/ownership.ts";
 import { FplApiError, fplGet } from "../src/fpl/api.ts";
 import { loadPicksWithFallback } from "../src/fpl/picks.ts";
@@ -14,6 +14,27 @@ const player = (id, element_type, points_per_game, overrides = {}) => ({
   status: "a",
   chance_of_playing_next_round: null,
   ...overrides
+});
+
+
+test("squad replacement comparison uses the selected player and keeps the true weakest player separate", () => {
+  const squad = [
+    player(101, 4, "5"),
+    player(102, 4, "8"),
+    player(103, 4, "6")
+  ];
+  const score = candidate => Number(candidate.points_per_game);
+  const initial = selectSquadComparison(squad, undefined, score);
+  assert.equal(initial.weakest.id, 101);
+  assert.equal(initial.selected.id, 101);
+
+  const changed = selectSquadComparison(squad, 102, score);
+  assert.equal(changed.selected.id, 102);
+  assert.equal(changed.weakest.id, 101);
+
+  const invalid = selectSquadComparison(squad, 999, score);
+  assert.equal(invalid.selected.id, 101);
+  assert.equal(invalid.weakest.id, 101);
 });
 
 test("selection score discounts low minutes and unavailable players", () => {
