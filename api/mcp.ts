@@ -335,15 +335,22 @@ async function getTransferDecisionHistory(userId: string, teamId: number, limit 
   const managerSeason = await checked<any>(db.from("manager_seasons").select("id,season_id")
     .eq("manager_id", manager.id).order("season_id", { ascending: false }).limit(1).maybeSingle());
   if (!managerSeason) throw new Error("No synced manager season is available.");
-  const [runs, transfers] = await Promise.all([
+  const [runs, transfers, fplHistory] = await Promise.all([
     checked<any[]>(db.from("decision_runs")
       .select("id,gameweek,generated_at,summary,status,inputs,decisions(id,rank_order,action,recommendation,rationale,confidence,expected_points,accepted,actualised_at,created_at)")
       .eq("manager_season_id", managerSeason.id).eq("decision_type", "transfer")
       .order("generated_at", { ascending: false }).limit(Math.max(1, Math.min(limit, 100)))),
     checked<any[]>(db.from("manager_transfers")
       .select("id,gameweek,player_out_season_id,player_in_season_id,selling_price_tenths,purchase_price_tenths,transfer_time")
-      .eq("manager_season_id", managerSeason.id).order("transfer_time", { ascending: false }).limit(100))
+      .eq("manager_season_id", managerSeason.id).order("transfer_time", { ascending: false }).limit(100)),
+    get<any>(`entry/${teamId}/history/`).catch(() => null)
   ]);
+  const chipByGameweek = new Map<number, string>();
+  for (const chip of Array.isArray(fplHistory?.chips) ? fplHistory.chips : []) {
+    const event = Number(chip.event);
+    const name = String(chip.name ?? "").toLowerCase();
+    if (Number.isInteger(event) && name) chipByGameweek.set(event, name);
+  }
   const playerSeasonIds = [...new Set(transfers.flatMap(row => [row.player_out_season_id, row.player_in_season_id]).filter(Boolean))];
   const players: any[] = [];
   // Keep each PostgREST filter short; large UUID .in() lists can exceed
@@ -358,6 +365,7 @@ async function getTransferDecisionHistory(userId: string, teamId: number, limit 
   const name = (id: number | undefined) => { const found = id ? b.elements.find(player => player.id === id) : undefined; return found ? playerCard(found, b) : null; };
   const actualTransfers = transfers.map(row => ({
     gameweek: row.gameweek,
+    chip: chipByGameweek.get(Number(row.gameweek)) ?? null,
     transfer_time: row.transfer_time,
     outgoing: name(playerMap.get(row.player_out_season_id)),
     incoming: name(playerMap.get(row.player_in_season_id)),
