@@ -971,6 +971,8 @@ function startApp(root: HTMLDivElement) {
       circle.setAttribute("stroke", "var(--surface)");
       circle.setAttribute("stroke-width", "2");
       circle.setAttribute("tabindex", "0");
+      circle.setAttribute("role", "img");
+      circle.setAttribute("class", "fpl-trend-point");
       const movement = week.previousRank === null
         ? "Rank movement: unavailable"
         : week.overallRank === week.previousRank
@@ -980,6 +982,7 @@ function startApp(root: HTMLDivElement) {
             : `Rank movement: dropped by ${formatFplRank(week.overallRank - week.previousRank)} places`;
       const tooltip = document.createElementNS(namespace, "title");
       tooltip.textContent = `GW${week.gameweek}\nGameweek points: ${formatFplRank(week.points)}\nPrevious rank: ${week.previousRank === null ? "Unavailable" : "#" + formatFplRank(week.previousRank)}\n${week.isCurrent ? "Current rank: " : "Rank after gameweek: "}#${formatFplRank(week.overallRank)}\n${movement}\nTotal points: ${formatFplRank(week.totalPoints)}`;
+      circle.setAttribute("aria-label", tooltip.textContent ?? `GW${week.gameweek} rank details`);
       circle.append(tooltip);
       group.append(circle);
 
@@ -1587,6 +1590,28 @@ ${pageMarkup.performance}
         bar.style.height = `${Math.max(5, item.points / max * 100)}%`;
         const label = document.createElement("small");
         label.textContent = `GW${item.gameweek}`;
+        const movement = item.overall_rank === null || item.overall_rank === undefined || !weeks.slice(0, weeks.indexOf(item)).some(previous => previous.overall_rank !== null && previous.overall_rank !== undefined)
+          ? null
+          : (() => {
+              const previous = [...weeks.slice(0, weeks.indexOf(item))].reverse().find(entry => entry.overall_rank !== null && entry.overall_rank !== undefined)?.overall_rank;
+              return previous === undefined ? null : previous - item.overall_rank;
+            })();
+        const tooltip = [
+          `GW${item.gameweek}`,
+          `Gameweek points: ${item.points}`,
+          `Bench points: ${item.points_on_bench ?? "Unavailable"}`,
+          `Transfers: ${item.transfers_made ?? 0}`,
+          `Transfer cost: ${item.transfer_cost ?? 0}`,
+          `Overall rank: ${item.overall_rank?.toLocaleString() ?? "Unavailable"}`,
+          `Rank movement: ${movement === null ? "Unavailable" : `${movement > 0 ? "+" : ""}${movement.toLocaleString()} places`}`
+        ].join(" · ");
+        column.classList.add("performance-bar-interactive");
+        column.tabIndex = 0;
+        column.setAttribute("role", "img");
+        column.setAttribute("aria-label", tooltip);
+        column.dataset.tooltip = tooltip;
+        column.title = tooltip;
+        bar.setAttribute("aria-hidden", "true");
         column.append(value, bar, label);
         chart.append(column);
       }
