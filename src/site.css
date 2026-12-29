@@ -2235,12 +2235,11 @@ td:first-child {
 
 .player-modal-card{max-height:min(88vh,900px);overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable}
 .player-profile{min-height:0}
-.topbar-gameweek{display:inline-flex;align-items:center;gap:8px;padding:7px 11px;border:1px solid var(--line);border-radius:999px;background:var(--surface-soft);font-size:12px;font-weight:700;white-space:nowrap;font-variant-numeric:tabular-nums}
-.topbar-gw-countdown{display:inline-flex;gap:5px}
-.topbar-gw-unit{display:inline-flex;gap:1px;color:var(--muted);font-size:10px}
-.topbar-gw-unit strong{color:var(--text);font-size:12px}
+.season-pill .topbar-gw-countdown{display:inline-flex;align-items:center;gap:5px;font-variant-numeric:tabular-nums;letter-spacing:0}
+.season-pill .topbar-gw-unit{display:inline-flex;gap:1px;color:var(--muted);font-size:10px;letter-spacing:0}
+.season-pill .topbar-gw-unit strong{color:var(--text);font-size:12px}
 .chip-advice-urgent{border-color:#c69a3c;background:rgb(198 154 60 / 12%)}
-@media(max-width:600px){.topbar-team-name{display:none}.topbar-gameweek{margin-left:auto;font-size:11px;padding:6px 8px}}
+@media(max-width:600px){.topbar-team-name{display:none}.season-pill{margin-top:18px;align-self:flex-start}}
 
 /* Keep the rank movement arrow locked beside the rank value. */
 .stat-card strong:has(#stat-rank){display:inline-flex;align-items:center;gap:6px;white-space:nowrap;max-width:100%;}
