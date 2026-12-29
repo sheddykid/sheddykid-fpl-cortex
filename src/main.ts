@@ -1722,7 +1722,7 @@ ${pageMarkup.performance}
         if (!parsed.success) throw new Error("The player news feed returned data in an unexpected format.");
         latestInjuryReport = parsed.data;
         renderNewsInbox(parsed.data);
-        setPageNotice(parsedInjuryChangeSummary(parsed.data), "info");
+        setPageNotice("");
         return;
       }
       if (page === "injuries" || page === "set-pieces") {
@@ -2463,15 +2463,37 @@ ${pageMarkup.performance}
     }
   };
 
-  const parsedInjuryChangeSummary = (report: z.infer<typeof injuryReportSchema> | null) => {
-    const changes = report?.recent_changes ?? [];
-    if (!changes.length) return "League availability data loaded. No changes recorded since the monitoring baseline.";
-    const urgent = changes.filter(change => change.severity === "urgent").length;
-    const improved = changes.filter(change => change.severity === "improved").length;
-    const latest = changes.slice(0, 3).map(change => change.name + ": " + change.summary).join(" · ");
-    return changes.length + " recent availability/news changes"
-      + (urgent ? "; " + urgent + " urgent" : "")
-      + (improved ? "; " + improved + " improved" : "") + ". " + latest;
+  const renderInjuryChangeSummary = (report: z.infer<typeof injuryReportSchema>) => {
+    const container = document.getElementById("news-inbox-change-summary");
+    if (!container) return;
+    container.replaceChildren();
+    const changes = report.recent_changes ?? [];
+    if (!changes.length) {
+      const empty = document.createElement("p");
+      empty.className = "news-change-empty";
+      empty.textContent = "No player availability changes have been recorded since the monitoring baseline.";
+      container.append(empty);
+      return;
+    }
+    for (const change of changes) {
+      const card = document.createElement("article");
+      card.className = "news-change-item news-change-" + change.severity;
+      const heading = document.createElement("div");
+      heading.className = "news-change-heading";
+      const player = document.createElement("strong");
+      player.textContent = change.name;
+      const status = document.createElement("span");
+      status.className = "news-change-severity";
+      status.textContent = change.severity === "improved" ? "Improved" : change.severity === "urgent" ? "Urgent" : change.severity === "warning" ? "Watch" : "Update";
+      heading.append(player, status);
+      const detail = document.createElement("p");
+      detail.textContent = change.summary;
+      const meta = document.createElement("span");
+      meta.className = "news-change-team";
+      meta.textContent = change.team;
+      card.append(heading, detail, meta);
+      container.append(card);
+    }
   };
 
   const renderNewsInbox = (report: z.infer<typeof injuryReportSchema>) => {
@@ -2516,7 +2538,7 @@ ${pageMarkup.performance}
       body.append(row);
     }
     if (!entries.length) appendEmptyRow(body, mode === "watchlist" ? "No current FPL news for your pinned watchlist players." : mode === "urgent" ? "No urgent squad or watchlist updates are currently recorded." : "No current FPL news matches this inbox filter.", 8);
-    setText("news-inbox-change-summary", parsedInjuryChangeSummary(report));
+    renderInjuryChangeSummary(report);
     setText("news-inbox-count", String(entries.length) + " updates");
     setText("news-inbox-updated", report.monitor_checked_at ? "Last checked " + formatDate(report.monitor_checked_at) : "Latest FPL feed; update time unavailable");
   };
