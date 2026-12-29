@@ -211,10 +211,13 @@ export async function syncManager(managerId: number, ownerUserId?: string): Prom
       db.from("player_gameweek_stats").select("gameweek")
     );
     const existingStatGws = new Set(existingStatRows.map(row => Number(row.gameweek)));
+    const latestFinishedGameweek = bootstrap.events
+      .filter(event => event.is_finished)
+      .reduce((latest, event) => Math.max(latest, Number(event.id)), 0);
     const statEventIds = bootstrap.events
-      .filter(event => event.is_finished || event.is_current)
+      .filter(event => event.is_current || (event.is_finished && Number(event.id) === latestFinishedGameweek))
       .map(event => Number(event.id))
-      .filter(gameweek => gameweek === currentEvent || !existingStatGws.has(gameweek));
+      .filter(gameweek => gameweek === currentEvent || gameweek === latestFinishedGameweek || !existingStatGws.has(gameweek));
     const statResults = await concurrencyMap(statEventIds, 3, async gameweek => {
       try {
         const live = await fplGet<{ elements: Array<{ id: number; stats: Record<string, any> }> }>(
@@ -261,9 +264,10 @@ export async function syncManager(managerId: number, ownerUserId?: string): Prom
     );
     const eventIds = Array.from(new Set([
       ...(history.current ?? []).map(h => h.event),
-      ...(currentEvent ? [currentEvent] : [])
+      ...(currentEvent ? [currentEvent] : []),
+      ...(latestFinishedGameweek ? [latestFinishedGameweek] : [])
     ])).filter(Boolean)
-      .filter(gameweek => gameweek === currentEvent || !historicalSnapshotGws.has(gameweek))
+      .filter(gameweek => gameweek === currentEvent || gameweek === latestFinishedGameweek || !historicalSnapshotGws.has(gameweek))
       .sort((a, b) => a - b);
     const snapshotResults = await concurrencyMap(eventIds, 3, async gameweek => {
       try {
@@ -271,15 +275,25 @@ export async function syncManager(managerId: number, ownerUserId?: string): Prom
         if (!Array.isArray(picksData.picks) || !picksData.picks.length) return { saved: 0, warning: null as string | null };
         const eventHistory = picksData.entry_history ?? (history.current ?? []).find(h => h.event === gameweek) ?? {};
         const snapshotType = gameweek === currentEvent ? "live" : "deadline";
-        const snapshot = await upsertOne<{ id: string }>("squad_snapshots", {
+        const snapshotValues = {
           manager_season_id: managerSeason.id, gameweek, snapshot_type: snapshotType,
           captured_at: new Date().toISOString(),
           event_transfers: eventHistory.event_transfers ?? null,
           event_transfers_cost: eventHistory.event_transfers_cost ?? null,
           bank_tenths: eventHistory.bank ?? null, team_value_tenths: eventHistory.value ?? null,
           free_transfers: null, active_chip: picksData.active_chip ?? null,
-          source_payload: { entry_history: eventHistory, active_chip: picksData.active_chip ?? null }
-        }, "id");
+          source_payload: {
+            entry_history: eventHistory,
+            active_chip: picksData.active_chip ?? null,
+            automatic_subs: (picksData as any).automatic_subs ?? []
+          }
+        };
+        const existingSnapshot = existingSnapshots.find(row => Number(row.gameweek) === Number(gameweek));
+        const snapshot = existingSnapshot
+          ? await checked<{ id: string }>(db.from("squad_snapshots").update(snapshotValues)
+              .eq("id", existingSnapshot.id).select("id").single())
+          : await upsertOne<{ id: string }>("squad_snapshots", snapshotValues, "id");
+        await checked(db.from("squad_snapshot_players").delete().eq("snapshot_id", snapshot.id));
         const squadRows = picksData.picks.flatMap(p => {
           const playerSeasonId = playerSeasonByFplId.get(p.element);
           if (!playerSeasonId) return [];
