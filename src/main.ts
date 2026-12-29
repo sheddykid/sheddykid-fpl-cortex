@@ -1713,7 +1713,7 @@ ${pageMarkup.performance}
         return;
       }
       if (page === "form") return;
-      if (page === "performance") { renderPerformanceReview(); if (currentTeam) renderDataConfidence(currentTeam); await loadTransferDecisionHistory(); await loadAutomaticManagerReview(); if (fplTrendLoadedManagerId !== selectedManagerId) await loadFplTrend(); return; }
+      if (page === "performance") { renderPerformanceReview(); const injuryResponse = await callMcpTool("get_injury_report"); if (requestVersion !== pageRequestVersion) return; const injuryParsed = injuryReportSchema.safeParse(injuryResponse); if (injuryParsed.success) latestInjuryReport = injuryParsed.data; if (currentTeam) renderDataConfidence(currentTeam); await loadTransferDecisionHistory(); await loadAutomaticManagerReview(); if (fplTrendLoadedManagerId !== selectedManagerId) await loadFplTrend(); return; }
       if (page === "watchlist") { await loadWatchlist(); return; }
       if (page === "transfer-lab") {
         await loadTransferLab();
