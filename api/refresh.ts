@@ -183,30 +183,8 @@ async function refreshGlobalData() {
   };
 }
 
-async function processDeadlineTransition() {
+async function syncLinkedManagers() {
   const db = getDb();
-  const bootstrap = await fplGet<Bootstrap>("bootstrap-static/");
-  const now = Date.now();
-  const eligibleEvents = (bootstrap.events ?? [])
-    .filter(event => event.deadline_time
-      && new Date(event.deadline_time).getTime() + 10 * 60_000 <= now)
-    .sort((left, right) => new Date(right.deadline_time).getTime() - new Date(left.deadline_time).getTime());
-  const closedEvent = eligibleEvents[0];
-  if (!closedEvent) return { transition_processed: false, reason: "No official FPL deadline has passed by at least ten minutes." };
-
-  const season = await checked<any>(
-    db.from("seasons").select("id").eq("is_current", true).limit(1).maybeSingle()
-  );
-  if (!season) throw new Error("No current FPL season is configured in the database.");
-  const stateKey = "gameweek_transition:" + season.id;
-  const state = await checked<any>(
-    db.from("system_state").select("value").eq("key", stateKey).maybeSingle()
-  );
-  const lastProcessed = Number(state?.value?.last_processed_gameweek ?? 0);
-  if (Number(closedEvent.id) <= lastProcessed) {
-    return { transition_processed: false, reason: "This gameweek transition has already been processed.", gameweek: closedEvent.id };
-  }
-
   const managers = await checked<Array<{ fpl_manager_id: number }>>(
     db.from("managers").select("fpl_manager_id").not("owner_user_id", "is", null)
       .order("created_at", { ascending: true })
@@ -226,24 +204,75 @@ async function processDeadlineTransition() {
   }
   const failures = results.filter(result => !result.ok);
   if (failures.length) {
-    throw new Error("Gameweek transition sync incomplete for " + failures.length + " of " + managers.length + " linked managers. The next scheduled run will retry.");
+    throw new Error("Manager sync incomplete for " + failures.length + " of " + managers.length + " linked managers: "
+      + failures.map(result => result.manager_id + ": " + result.error).join("; "));
+  }
+  return { managers_synced: managers.length };
+}
+
+async function processDeadlineTransition() {
+  const db = getDb();
+  const bootstrap = await fplGet<Bootstrap>("bootstrap-static/");
+  const now = Date.now();
+  const eligibleEvents = (bootstrap.events ?? [])
+    .filter(event => event.deadline_time
+      && new Date(event.deadline_time).getTime() + 15 * 60_000 <= now)
+    .sort((left, right) => new Date(right.deadline_time).getTime() - new Date(left.deadline_time).getTime());
+  const startedEvent = eligibleEvents[0];
+  const season = await checked<any>(
+    db.from("seasons").select("id").eq("is_current", true).limit(1).maybeSingle()
+  );
+  if (!season) throw new Error("No current FPL season is configured in the database.");
+  const stateKey = "gameweek_transition:" + season.id;
+  const state = await checked<any>(
+    db.from("system_state").select("value").eq("key", stateKey).maybeSingle()
+  );
+  const previous = state?.value ?? {};
+  let deadlineSync: Record<string, unknown> = { processed: false };
+  let finalSync: Record<string, unknown> = { processed: false };
+
+  // Stage 1: 15 minutes after the new gameweek deadline, capture the submitted
+  // squads, bench, captaincy, transfers, chips and the latest available live data.
+  if (startedEvent && Number(startedEvent.id) > Number(previous.last_deadline_sync_gameweek ?? 0)) {
+    const result = await syncLinkedManagers();
+    previous.last_deadline_sync_gameweek = Number(startedEvent.id);
+    previous.deadline_sync_at = new Date().toISOString();
+    previous.deadline_managers_synced = result.managers_synced;
+    deadlineSync = {
+      processed: true,
+      gameweek: Number(startedEvent.id),
+      ...result
+    };
   }
 
-  await checked(db.from("system_state").upsert({
-    key: stateKey,
-    value: {
-      last_processed_gameweek: Number(closedEvent.id),
-      deadline_time: closedEvent.deadline_time,
-      processed_at: new Date().toISOString(),
-      managers_synced: managers.length
-    },
-    updated_at: new Date().toISOString()
-  }, { onConflict: "key" }));
+  // Stage 2: once the latest gameweek is officially marked finished, sync again
+  // to capture final points, bonus, automatic substitutions and final ranks.
+  const latestFinished = (bootstrap.events ?? [])
+    .filter(event => Boolean(event.is_finished))
+    .sort((left, right) => Number(right.id) - Number(left.id))[0];
+  if (latestFinished && Number(latestFinished.id) > Number(previous.last_final_sync_gameweek ?? 0)) {
+    const result = await syncLinkedManagers();
+    previous.last_final_sync_gameweek = Number(latestFinished.id);
+    previous.final_sync_at = new Date().toISOString();
+    previous.final_managers_synced = result.managers_synced;
+    finalSync = {
+      processed: true,
+      gameweek: Number(latestFinished.id),
+      ...result
+    };
+  }
+
+  if (deadlineSync.processed || finalSync.processed) {
+    await checked(db.from("system_state").upsert({
+      key: stateKey,
+      value: previous,
+      updated_at: new Date().toISOString()
+    }, { onConflict: "key" }));
+  }
 
   return {
-    transition_processed: true,
-    closed_gameweek: Number(closedEvent.id),
-    managers_synced: managers.length
+    deadline_sync: deadlineSync,
+    final_gameweek_sync: finalSync
   };
 }
 
