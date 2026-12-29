@@ -622,11 +622,11 @@ async function execute(name:string,a:any,userId?:string) {
       const db = getDb();
       const season = await checked<any>(db.from("seasons").select("id").eq("is_current", true).limit(1).maybeSingle());
       const monitor = season ? await checked<any>(
-        db.from("system_state").select("value").eq("key", "injury_monitor:" + season.id).maybeSingle()
+        db.from("system_state").select("value,updated_at").eq("key", "injury_monitor:" + season.id).maybeSingle()
       ) : null;
       const recentChanges = (monitor?.value?.recent_changes ?? []).slice(0, 30);
       const ps=a.player_id?[find(a.player_id)]:all.filter(p=>p.team > 0 && b.teams.some(team => team.id === p.team)).filter(p=>!a.team_id||p.team===a.team_id).filter(p=>p.status!=="a"||p.news);
-      return {players:ps.map(p=>({player_id:p.id,name:p.web_name,team:b.teams.find(t=>t.id===p.team)?.name,status:p.status,chance_of_playing_next_round:p.chance_of_playing_next_round,news:p.news})),recent_changes:recentChanges,monitor_checked_at:monitor?.value?.checked_at ?? null,caveat:"FPL availability fields may lag press conferences; verify late team news. Change history starts after the first successful monitoring baseline."};
+      return {players:ps.map(p=>({player_id:p.id,name:p.web_name,team:b.teams.find(t=>t.id===p.team)?.name,status:p.status,chance_of_playing_next_round:p.chance_of_playing_next_round,news:p.news})),recent_changes:recentChanges,monitor_checked_at:monitor?.value?.checked_at ?? monitor?.updated_at ?? null,caveat:"FPL availability fields may lag press conferences; verify late team news. Change history starts after the first successful monitoring baseline."};
     }
     case "get_set_piece_takers": {
       const ps=all.filter(p=>(!a.team_id||p.team===a.team_id)&&(p.penalties_order||p.corners_and_indirect_freekicks_order||p.direct_freekicks_order));
