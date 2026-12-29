@@ -346,9 +346,21 @@ async function getTransferDecisionHistory(userId: string, teamId: number, limit 
     get<any>(`entry/${teamId}/history/`).catch(() => null)
   ]);
   const chipByGameweek = new Map<number, string>();
+  const apiChipNames: Record<string, string> = {
+    wildcard: "wildcard",
+    free_hit: "freehit",
+    freehit: "freehit",
+    bench_boost: "bboost",
+    benchboost: "bboost",
+    bboost: "bboost",
+    triple_captain: "3xc",
+    triplecaptain: "3xc",
+    "3xc": "3xc"
+  };
   for (const chip of Array.isArray(fplHistory?.chips) ? fplHistory.chips : []) {
-    const event = Number(chip.event);
-    const name = String(chip.name ?? "").toLowerCase();
+    const event = Number(chip.event ?? chip.gameweek);
+    const rawName = String(chip.name ?? chip.chip ?? "").toLowerCase().replace(/[ -]/g, "_");
+    const name = apiChipNames[rawName] ?? rawName;
     if (Number.isInteger(event) && name) chipByGameweek.set(event, name);
   }
   const playerSeasonIds = [...new Set(transfers.flatMap(row => [row.player_out_season_id, row.player_in_season_id]).filter(Boolean))];
