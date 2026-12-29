@@ -1635,8 +1635,11 @@ ${pageMarkup.performance}
         const heading=document.createElement("h4");heading.textContent="Gameweek "+review.gameweek+" · "+review.points+" FPL points";card.append(heading);
         if(!review.available){const p=document.createElement("p");p.className="muted";p.textContent=review.notes.join(" ");card.append(p);content.append(card);continue;}
         const stats=document.createElement("div");stats.className="manager-review-stats";
-        for(const [label,value] of [["Starting XI points",String(review.actual_xi_points??"—")],["Bench points",String(review.bench_points??"—")],["Captain",review.captain_name??"—"],["Captain points",String(review.captain_points??"—")],["Best owned player",review.best_owned_player??"—"],["Transfer hit",String(review.transfer_cost??0)]]){
-          const item=document.createElement("div");const name=document.createElement("span");name.textContent=label;const val=document.createElement("strong");val.textContent=value;item.append(name,val);stats.append(item);
+        for(const [label,value] of [["Starting XI",String(review.actual_xi_points??"—")+" pts"],["Bench",String(review.bench_points??"—")+" pts"],["Captain",review.captain_name??"—"],["Captain return",String(review.captain_points??"—")+" pts"],["Top scorer",review.best_owned_player??"—"],["Transfer hit",String(review.transfer_cost??0)+" pts"]]){
+          const item=document.createElement("div");item.className="manager-review-stat";
+          const name=document.createElement("span");name.textContent=label;
+          const val=document.createElement("strong");val.textContent=value;
+          item.append(name,val);stats.append(item);
         }
         card.append(stats);
         for(const note of review.notes){const p=document.createElement("p");p.className="manager-review-note";p.textContent=note;card.append(p);}
@@ -1690,7 +1693,7 @@ ${pageMarkup.performance}
     const details = pageDetails[page];
     setText("page-eyebrow", details.label);
     setText("page-title", details.title);
-    setText("page-subtitle", details.subtitle);
+    setText("page-subtitle", "");
     document.querySelectorAll<HTMLAnchorElement>("[data-page-link]").forEach(navLink => {
       const selected = navLink.dataset.pageLink === page;
       navLink.classList.toggle("nav-link-active", selected);
