@@ -345,9 +345,14 @@ async function getTransferDecisionHistory(userId: string, teamId: number, limit 
       .eq("manager_season_id", managerSeason.id).order("transfer_time", { ascending: false }).limit(100))
   ]);
   const playerSeasonIds = [...new Set(transfers.flatMap(row => [row.player_out_season_id, row.player_in_season_id]).filter(Boolean))];
-  const players = playerSeasonIds.length
-    ? await checked<any[]>(db.from("player_seasons").select("id,fpl_player_id").in("id", playerSeasonIds))
-    : [];
+  const players: any[] = [];
+  // Keep each PostgREST filter short; large UUID .in() lists can exceed
+  // the request-header limit enforced by the Supabase proxy.
+  for (let offset = 0; offset < playerSeasonIds.length; offset += 50) {
+    const batch = playerSeasonIds.slice(offset, offset + 50);
+    players.push(...await checked<any[]>(db.from("player_seasons")
+      .select("id,fpl_player_id").in("id", batch)));
+  }
   const playerMap = new Map(players.map(row => [row.id, row.fpl_player_id]));
   const b = await base();
   const name = (id: number | undefined) => { const found = id ? b.elements.find(player => player.id === id) : undefined; return found ? playerCard(found, b) : null; };
