@@ -13,11 +13,10 @@
       "destination": "/api/oauth-protected-resource"
     }
   ],
-  "schedules": {
-    "fpl-refresh": {
-      "schedule": "*/15 * * * *",
+  "crons": [
+    {
       "path": "/api/refresh",
-      "requestMethod": "GET"
+      "schedule": "0 6 * * *"
     }
-  }
+  ]
 }
