@@ -1722,7 +1722,7 @@ ${pageMarkup.performance}
         if (!parsed.success) throw new Error("The player news feed returned data in an unexpected format.");
         latestInjuryReport = parsed.data;
         renderNewsInbox(parsed.data);
-        setPageNotice(parsed.data.caveat ?? "News is sourced from the latest available FPL availability feed. Refresh to check for changes.", "info");
+        setPageNotice(parsedInjuryChangeSummary(parsed.data), "info");
         return;
       }
       if (page === "injuries" || page === "set-pieces") {
@@ -1743,8 +1743,7 @@ ${pageMarkup.performance}
           setPiecePage = 1;
           renderFullSetPieceReport(parsed.data);
         }
-        const injurySummary = page === "injuries" ? parsedInjuryChangeSummary(latestInjuryReport) : "";
-        setPageNotice(page === "injuries" ? injurySummary : "League set-piece data loaded.", page === "injuries" ? "info" : "success");
+        setPageNotice(page === "injuries" ? "Availability details are shown below. Recent changes are collected in the News Inbox." : "League set-piece data loaded.", page === "injuries" ? "info" : "success");
         return;
       }
       if (page === "overview" || page === "planner" || page === "fixtures" || page === "rank") {
@@ -2517,6 +2516,7 @@ ${pageMarkup.performance}
       body.append(row);
     }
     if (!entries.length) appendEmptyRow(body, mode === "watchlist" ? "No current FPL news for your pinned watchlist players." : mode === "urgent" ? "No urgent squad or watchlist updates are currently recorded." : "No current FPL news matches this inbox filter.", 8);
+    setText("news-inbox-change-summary", parsedInjuryChangeSummary(report));
     setText("news-inbox-count", String(entries.length) + " updates");
     setText("news-inbox-updated", report.monitor_checked_at ? "Last checked " + formatDate(report.monitor_checked_at) : "Latest FPL feed; update time unavailable");
   };
