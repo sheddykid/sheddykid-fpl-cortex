@@ -241,7 +241,7 @@ const gameweekPlanSchema = z.object({
 
 const transferDecisionHistorySchema = z.object({
   runs: z.array(z.object({ id: z.string(), gameweek: z.number(), generated_at: z.string(), summary: z.string().nullable(), status: z.string(), decisions: z.array(z.object({ id: z.string(), rank_order: z.number(), action: z.string(), recommendation: z.record(z.string(), z.unknown()), rationale: z.record(z.string(), z.unknown()), confidence: z.number().nullable(), expected_points: z.number().nullable(), accepted: z.boolean().nullable(), actualised_at: z.string().nullable(), created_at: z.string() }).passthrough()) }).passthrough()),
-  actual_transfers: z.array(z.object({ gameweek: z.number(), transfer_time: z.string().nullable(), outgoing: playerCardSchema.nullable(), incoming: playerCardSchema.nullable(), selling_price_m: z.number().nullable(), purchase_price_m: z.number().nullable() }).passthrough())
+  actual_transfers: z.array(z.object({ gameweek: z.number(), chip: z.string().nullable().optional(), transfer_time: z.string().nullable(), outgoing: playerCardSchema.nullable(), incoming: playerCardSchema.nullable(), selling_price_m: z.number().nullable(), purchase_price_m: z.number().nullable() }).passthrough())
 }).passthrough();
 
 const playerDirectorySchema = z.object({
@@ -1706,12 +1706,22 @@ ${pageMarkup.performance}
     const start = (actualTransfersPage - 1) * 10;
     for (const transfer of actualTransfersRows.slice(start, start + 10)) {
       const row = document.createElement("tr"); appendCell(row,`GW${transfer.gameweek}`);
+      const chipNames: Record<string, string> = { freehit: "Free Hit", wildcard: "Wildcard", bboost: "Bench Boost", "3xc": "Triple Captain" };
+      const chipName = transfer.chip ? chipNames[transfer.chip.toLowerCase()] ?? transfer.chip : "";
+      const chipCell = document.createElement("td");
+      if (chipName) {
+        const chipTag = document.createElement("span");
+        chipTag.className = "transfer-chip-tag";
+        chipTag.textContent = chipName;
+        chipCell.append(chipTag);
+      } else chipCell.textContent = "—";
+      row.append(chipCell);
       appendCell(row,transfer.transfer_time ? formatDate(transfer.transfer_time) : "—");
       appendCell(row,transfer.outgoing?.name ?? "Unknown player"); appendCell(row,transfer.incoming?.name ?? "Unknown player");
       appendCell(row,transfer.selling_price_m == null ? "Unknown" : `£${transfer.selling_price_m.toFixed(1)}m`);
       appendCell(row,transfer.purchase_price_m == null ? "Unknown" : `£${transfer.purchase_price_m.toFixed(1)}m`); actualBody.append(row);
     }
-    if (!actualTransfersRows.length) appendEmptyRow(actualBody,"No actual FPL transfers have been synced for this team yet.",6);
+    if (!actualTransfersRows.length) appendEmptyRow(actualBody,"No actual FPL transfers have been synced for this team yet.",7);
     const pages = Math.max(1, Math.ceil(actualTransfersRows.length / 10));
     setText("actual-transfers-page-label", `Page ${actualTransfersPage} of ${pages} · ${actualTransfersRows.length} transfers`);
     const previous = document.getElementById("actual-transfers-prev");
