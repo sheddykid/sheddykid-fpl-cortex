@@ -1,6 +1,7 @@
 import type { VercelRequest, VercelResponse } from "../src/vercel-types.js";
 import { authenticateBearer, SupabaseAuthServiceError } from "../src/fpl/auth.js";
 import { checked, getDb, SupabaseConfigurationError } from "../src/fpl/db.js";
+import { fplGet } from "../src/fpl/api.js";
 
 export const config = { maxDuration: 30 };
 
@@ -56,24 +57,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return res.status(403).json({ error: "That FPL team is not linked to your account." });
     }
 
-    const headers = {
-      "User-Agent": "FPLCortex/1.0",
-      "Accept": "application/json"
-    };
-    const [historyResponse, entryResponse, bootstrapResponse] = await Promise.all([
-      fetch(`${API}/entry/${managerId}/history/`, { headers, cache: "no-store" }),
-      fetch(`${API}/entry/${managerId}/`, { headers, cache: "no-store" }),
-      fetch(`${API}/bootstrap-static/`, { headers, cache: "no-store" })
-    ]);
-
-    if (!historyResponse.ok || !entryResponse.ok || !bootstrapResponse.ok) {
-      return res.status(502).json({ error: "FPL data is temporarily unavailable. Please try again." });
-    }
-
+    // Use the shared FPL client so requests get the same retry, cache and
+    // synced-bootstrap fallback behaviour as the rest of Cortex.
     const [history, entry, bootstrap] = await Promise.all([
-      historyResponse.json(),
-      entryResponse.json(),
-      bootstrapResponse.json()
+      fplGet<any>(`entry/${managerId}/history/`),
+      fplGet<any>(`entry/${managerId}/`),
+      fplGet<any>("bootstrap-static/")
     ]);
 
     const completedWeeks = (history.current as FplGameweek[]).filter(week => week.overall_rank > 0);
