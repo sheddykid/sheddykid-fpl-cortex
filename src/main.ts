@@ -1267,7 +1267,21 @@ ${pageMarkup.performance}
  
          };
      document.getElementById("players-search-form")?.addEventListener("submit", event => { event.preventDefault(); schedulePlayerFilter(); });
-    document.getElementById("player-search")?.addEventListener("input", schedulePlayerFilter);
+    const playerSearch = document.getElementById("player-search");
+    if (playerSearch instanceof HTMLInputElement) {
+      playerSearch.addEventListener("input", schedulePlayerFilter);
+      const clearSearch = document.createElement("button");
+      clearSearch.type = "button";
+      clearSearch.className = "button button-quiet button-small";
+      clearSearch.textContent = "Clear";
+      clearSearch.setAttribute("aria-label", "Clear player search");
+      clearSearch.addEventListener("click", () => {
+        playerSearch.value = "";
+        playerSearch.dispatchEvent(new Event("input", { bubbles: true }));
+        playerSearch.focus();
+      });
+      playerSearch.insertAdjacentElement("afterend", clearSearch);
+    }
     ["player-position","player-team","player-availability","player-sort"].forEach(id => document.getElementById(id)?.addEventListener("change", schedulePlayerFilter));
     document.getElementById("players-prev")?.addEventListener("click", () => {
       if (playerDirectoryPage > 1) {
