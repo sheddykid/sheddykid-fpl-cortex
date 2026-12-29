@@ -2097,6 +2097,51 @@ td:first-child {
   padding: 14px 4px 2px;
 }
 .performance-bar-column {
+  position: relative;
+  cursor: help;
+  outline-offset: 4px;
+}
+.performance-bar-interactive:focus-visible {
+  outline: 2px solid var(--accent);
+  border-radius: 7px;
+}
+.performance-bar-interactive::after {
+  content: attr(data-tooltip);
+  position: absolute;
+  z-index: 5;
+  left: 50%;
+  bottom: calc(100% + 8px);
+  width: max-content;
+  max-width: min(280px, 78vw);
+  padding: 9px 11px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 18%);
+  font-size: 11px;
+  line-height: 1.5;
+  white-space: normal;
+  text-align: left;
+  pointer-events: none;
+  opacity: 0;
+  transform: translate(-50%, 4px);
+  transition: opacity .12s ease, transform .12s ease;
+}
+.performance-bar-interactive:hover::after,
+.performance-bar-interactive:focus-visible::after {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+.fpl-trend-point {
+  cursor: pointer;
+  outline: none;
+}
+.fpl-trend-point:focus-visible {
+  stroke: var(--accent);
+  stroke-width: 4;
+}
+.performance-bar-column {
   display: flex;
   flex: 1 0 34px;
   min-width: 34px;
