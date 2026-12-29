@@ -85,3 +85,18 @@ export function chooseStartingXI<T extends ScoringPlayer>(
   }
   return best;
 }
+
+
+export function selectSquadComparison<T extends { id: number }>(
+  players: T[],
+  requestedId: number | undefined,
+  scorePlayer: (player: T) => number
+): { weakest: T | null; selected: T | null } {
+  const weakest = players.slice().sort((left, right) =>
+    scorePlayer(left) - scorePlayer(right) || left.id - right.id
+  )[0] ?? null;
+  const selected = requestedId === undefined
+    ? weakest
+    : players.find(player => player.id === requestedId) ?? weakest;
+  return { weakest, selected };
+}
