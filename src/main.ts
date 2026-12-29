@@ -3038,9 +3038,15 @@ ${pageMarkup.performance}
       }
       if(countdown){
         const seconds=Math.max(0,Math.ceil((deadline-now)/1000));
-        setOdometer("topbar-gw-hours",Math.floor(seconds/3600));
-        setOdometer("topbar-gw-minutes",Math.floor((seconds%3600)/60));
-        setOdometer("topbar-gw-seconds",seconds%60);
+        const updateCountdownDigit=(id:string,value:number)=>{
+          const digit=document.getElementById(id);
+          // Seed one step ahead so the first rendered value also rolls into place.
+          if(digit && digit.dataset.odometerValue===undefined) digit.dataset.odometerValue=String(value+1);
+          setOdometer(id,value);
+        };
+        updateCountdownDigit("topbar-gw-hours",Math.floor(seconds/3600));
+        updateCountdownDigit("topbar-gw-minutes",Math.floor((seconds%3600)/60));
+        updateCountdownDigit("topbar-gw-seconds",seconds%60);
       }
     } catch {
       pill.textContent=fallbackGameweek===null?"GW —":"GW "+fallbackGameweek;
