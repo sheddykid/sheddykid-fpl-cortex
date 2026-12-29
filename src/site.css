@@ -2239,7 +2239,7 @@ td:first-child {
 .season-pill .topbar-gw-unit{display:inline-flex;gap:1px;color:var(--muted);font-size:10px;letter-spacing:0}
 .season-pill .topbar-gw-unit strong{color:var(--text);font-size:12px}
 .chip-advice-urgent{border-color:#c69a3c;background:rgb(198 154 60 / 12%)}
-@media(max-width:600px){.topbar-team-name{display:none}.season-pill{margin-top:18px;align-self:flex-start}}
+@media(max-width:600px){.topbar-team-name{display:block;right:12px;max-width:25%;font-size:9px}.season-pill{margin-top:18px;align-self:flex-start}}
 
 /* Keep the rank movement arrow locked beside the rank value. */
 .stat-card strong:has(#stat-rank){display:inline-flex;align-items:center;gap:6px;white-space:nowrap;max-width:100%;}
