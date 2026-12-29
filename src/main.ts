@@ -1093,7 +1093,6 @@ function startApp(root: HTMLDivElement) {
             <span class="brand-mark">FC</span><span>FPL CORTEX</span>
           </a>
           <span id="topbar-team-name" class="topbar-team-name" aria-label="Linked FPL team"></span>
-          <span id="topbar-gameweek" class="topbar-gameweek" aria-label="Next gameweek deadline countdown" aria-live="off">Loading deadline…</span>
         </header>
 
         <div class="dashboard-layout">
@@ -1120,7 +1119,7 @@ function startApp(root: HTMLDivElement) {
                 <h1 id="page-title"></h1>
                 <p id="page-subtitle" class="muted"></p>
               </div>
-              <div class="season-pill"><span class="live-dot"></span><span id="season-label">FPL SEASON</span></div>
+              <div id="topbar-gameweek" class="season-pill" aria-label="Next gameweek deadline countdown" aria-live="off"><span class="live-dot"></span><span>Loading deadline…</span></div>
             </section>
 
             <section class="team-section">
@@ -3024,7 +3023,8 @@ ${pageMarkup.performance}
       const mode=String(countdown);
       if(pill.dataset.gameweek!==String(displayGw)||pill.dataset.countdown!==mode){
         pill.replaceChildren();
-        const label=document.createElement("span");label.textContent=displayGw===null||displayGw===undefined?"GW —":"GW "+displayGw;pill.append(label);
+        const dot=document.createElement("span");dot.className="live-dot";dot.setAttribute("aria-hidden","true");pill.append(dot);
+        const label=document.createElement("span");label.textContent=displayGw===null||displayGw===undefined?"GAMEWEEK —":"GAMEWEEK "+displayGw;pill.append(label);
         if(countdown){
           const timer=document.createElement("span");timer.className="topbar-gw-countdown";
           for(const [id,suffix] of [["topbar-gw-hours","h"],["topbar-gw-minutes","m"],["topbar-gw-seconds","s"]] as const){
@@ -3056,7 +3056,6 @@ ${pageMarkup.performance}
       ? undefined
       : team.recent_gameweeks.find(result => result.gameweek === currentGameweek - 1);
     const displayName = team.manager.display_name || `FPL team ${team.manager.fpl_manager_id}`;
-    setText("season-label", currentGameweek ? `GAMEWEEK ${currentGameweek}` : "GAMEWEEK —");
     void updateGameweekTicker(currentGameweek);
     setText("team-title", displayName);
     setText("sidebar-team-title", displayName);
