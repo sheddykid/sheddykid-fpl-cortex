@@ -337,7 +337,7 @@ const fplTrendSchema = z.object({
 });
 type FplTrendData = z.infer<typeof fplTrendSchema>;
 
-type PageId = "overview" | "planner" | "players" | "transfer-lab" | "fixtures" | "rank" | "injuries" | "news-inbox" | "set-pieces" | "form" | "performance" | "watchlist" | "decision-history";
+type PageId = "overview" | "planner" | "players" | "transfer-lab" | "fixtures" | "rank" | "injuries" | "news-inbox" | "set-pieces" | "form" | "performance" | "watchlist";
 type LinkedManager = z.infer<typeof linkedManagerSchema>;
 type TeamData = z.infer<typeof teamResponseSchema>;
 type GameweekPlan = z.infer<typeof gameweekPlanSchema>;
