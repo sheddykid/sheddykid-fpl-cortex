@@ -2044,7 +2044,7 @@ ${pageMarkup.performance}
         rating: z.number().nullable(),
         rating_out_of: z.number(),
         already_in_squad: z.boolean(),
-        comparison: z.object({ position:z.string(), peer_pool_size:z.number(), squad_position_count:z.number(), weakest_current_player:playerCardSchema.nullable(), weakest_current_player_score:z.number().nullable(), selected_player_id:z.number().nullable().optional(), score_difference:z.number().nullable(), verdict:z.string() }),
+        comparison: z.object({ position:z.string(), peer_pool_size:z.number(), squad_position_count:z.number(), weakest_current_player:playerCardSchema.nullable(), weakest_current_player_score:z.number().nullable(), compared_player:playerCardSchema.nullable(), compared_player_score:z.number().nullable(), selected_player_id:z.number().nullable().optional(), score_difference:z.number().nullable(), verdict:z.string() }),
         metric_breakdown:z.array(z.object({metric:z.string(),percentile:z.number(),weight:z.number()})),
         defcon_matches:z.number().nullable().optional(),
         defcon_threshold:z.number().nullable().optional(),
@@ -2084,7 +2084,8 @@ ${pageMarkup.performance}
       const analysisBlock=document.createElement("div"); analysisBlock.className="player-profile-analysis";
       const analysisTitle=document.createElement("p"); analysisTitle.className="eyebrow"; analysisTitle.textContent="TEAM-SPECIFIC REPLACEMENT CHECK";
       const analysisText=document.createElement("p");
-      analysisText.textContent=response.already_in_squad ? "This player is already in your linked squad. Cortex does not assign an incoming-player replacement score." : response.comparison.weakest_current_player ? response.comparison.verdict.replaceAll("_"," ") + " versus your lowest-rated " + response.comparison.position.toLowerCase() + ": " + response.comparison.weakest_current_player.name + " (" + (response.comparison.weakest_current_player_score?.toFixed(1) ?? "—") + "/10)." : "No same-position player is available in your squad for a replacement comparison.";
+      const comparedPlayer=response.comparison.compared_player;
+      analysisText.textContent=response.already_in_squad ? "This player is already in your linked squad. Cortex does not assign an incoming-player replacement score." : comparedPlayer ? response.comparison.verdict.replaceAll("_"," ") + (compareToPlayerId ? " versus your selected squad player: " : " versus your lowest-rated " + response.comparison.position.toLowerCase() + ": ") + comparedPlayer.name + " (" + (response.comparison.compared_player_score?.toFixed(1) ?? "—") + "/10)." : "No same-position player is available in your squad for a replacement comparison.";
       const injuryNote=document.createElement("p"); injuryNote.className="muted small"; injuryNote.textContent=response.injury_return_signal.returned_from_injury ? "Return-from-injury signal: available status and increasing recent minutes after a low-minute period." : "Current availability and recent minutes are included in the rating; recovery is only flagged when recent minutes support it.";
       const methodology=document.createElement("p"); methodology.className="muted small"; methodology.textContent=response.methodology;
       const squadOptions=(currentTeam?.latest_snapshot?.squad??[]).filter(slot=>slot.player&&slot.player.element_type===({Goalkeeper:1,Defender:2,Midfielder:3,Forward:4}[response.player.position]??0));
