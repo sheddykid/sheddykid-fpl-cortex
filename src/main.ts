@@ -2196,40 +2196,47 @@ ${pageMarkup.performance}
     const element = document.getElementById(id);
     if (!element) return;
     const next = String(value).padStart(2, "0");
-    const previous = element.dataset.countdownDigits ?? String(value + 1).padStart(2, "0");
+    const previous = element.dataset.countdownDigits ?? next;
     const fragment = document.createDocumentFragment();
-    const tracks: HTMLElement[] = [];
+    const tracks: Array<{ track: HTMLElement; steps: number }> = [];
     for (let index = 0; index < next.length; index += 1) {
       const from = Number(previous[index] ?? next[index]);
       const to = Number(next[index]);
-      const wrapper = document.createElement("span");
-      wrapper.className = "odometer-digit";
-      wrapper.setAttribute("aria-hidden", "true");
-      if (from === to) wrapper.textContent = next[index];
-      else {
+      const wheel = document.createElement("span");
+      wheel.className = "planner-odometer-wheel";
+      wheel.setAttribute("aria-hidden", "true");
+      if (from === to) {
+        wheel.textContent = next[index];
+      } else {
         const track = document.createElement("span");
-        track.className = "odometer-track";
+        track.className = "planner-odometer-track";
         const sequence = [from];
         let digit = from;
-        while (digit !== to && sequence.length < 11) {
+        let steps = 0;
+        while (digit !== to && steps < 10) {
           digit = (digit + 9) % 10;
           sequence.push(digit);
+          steps += 1;
         }
         for (const number of sequence) {
           const cell = document.createElement("span");
           cell.textContent = String(number);
           track.append(cell);
         }
-        wrapper.append(track);
-        tracks.push(track);
+        wheel.append(track);
+        tracks.push({ track, steps });
       }
-      fragment.append(wrapper);
+      fragment.append(wheel);
     }
     element.replaceChildren(fragment);
     element.dataset.countdownDigits = next;
     element.setAttribute("aria-label", next);
+    // Commit the starting position before moving each changed digit's wheel.
+    for (const { track } of tracks) void track.offsetHeight;
     requestAnimationFrame(() => {
-      for (const track of tracks) track.style.transform = "translateY(-" + (track.children.length - 1) + "em)";
+      for (const { track, steps } of tracks) {
+        track.style.transform = `translate3d(0, -${steps}em, 0)`;
+      }
     });
   };
   const updatePlannerDeadlineCountdown = (deadline: number) => {
