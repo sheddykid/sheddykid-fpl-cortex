@@ -605,7 +605,7 @@ function startApp(root: HTMLDivElement) {
       const steps = direction < 0
         ? (from - to + 10) % 10
         : (to - from + 10) % 10;
-      let position = Number(wheel.dataset.position ?? "20") + direction * steps;
+      let position = Number(wheel.dataset.position ?? "20") - direction * steps;
       if (position < 10 || position > 80) {
         position = 40 + (9 - to);
         track.style.transition = "none";
