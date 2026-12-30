@@ -497,6 +497,7 @@ function startApp(root: HTMLDivElement) {
   let fplTrendLoadedManagerId: number | null = null;
   let fplTrendRequestVersion = 0;
   let fplTrendRefreshTimer: number | null = null;
+  let newsInboxRefreshTimer: number | null = null;
   let deadlineRequestVersion = 0;
 
 
@@ -1538,6 +1539,19 @@ ${pageMarkup.performance}
           latestInjuryReport = parsed.data;
           renderInjuryChangeSummary(parsed.data);
         }).catch(() => undefined);
+      }
+      if (newsInboxRefreshTimer === null) {
+        newsInboxRefreshTimer = window.setInterval(() => {
+          const managerAtRequest = selectedManagerId;
+          if (managerAtRequest === null) return;
+          void callMcpTool("get_injury_report").then(response => {
+            const parsed = injuryReportSchema.safeParse(response);
+            if (!parsed.success || managerAtRequest !== selectedManagerId) return;
+            latestInjuryReport = parsed.data;
+            if (activePage === "news-inbox") renderNewsInbox(parsed.data);
+            else renderInjuryChangeSummary(parsed.data);
+          }).catch(() => undefined);
+        }, 5 * 60 * 1000);
       }
     } catch (error) {
       if (requestVersion !== teamRequestVersion) return;
