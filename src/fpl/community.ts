@@ -113,14 +113,7 @@ const ALLOWLISTED_JOURNALISTS = [
   { author: "Ben Jacobs", handle: "@JacobsBen", username: "JacobsBen" }
 ] as const;
 
-export async function fetchJournalistNews(limit = 8, playerNames: string[] = []): Promise<JournalistNewsItem[]> {
-  const relevanceTerms = [
-    "injury", "injured", "fitness", "unavailable", "return", "returns", "doubtful",
-    "suspension", "suspended", "transfer", "signing", "signed", "loan", "minutes",
-    "starting", "lineup", "line-up", "press conference", "hamstring", "knock",
-    "manager", "premier league", "club", "medical", "deal", "agreed", "out for"
-  ];
-  const names = playerNames.map(name => name.trim().toLowerCase()).filter(name => name.length >= 4);
+export async function fetchJournalistNews(limit = 8, _playerNames: string[] = []): Promise<JournalistNewsItem[]> {
   // rsshub.app is not dependable as a production source. Try other publicly
   // listed RSSHub instances in parallel and use the first one that returns
   // valid, allowlisted X status links for each journalist.
@@ -156,8 +149,6 @@ export async function fetchJournalistNews(limit = 8, playerNames: string[] = [])
           if (!safeLink.test(url)) return null;
           const id = url.match(/status\/(\d+)/i)?.[1];
           if (!id) return null;
-          const text = (title + " " + excerpt).toLowerCase();
-          if (names.length && !names.some(name => text.includes(name)) && !relevanceTerms.some(term => text.includes(term))) return null;
           return {
             id: "x-" + journalist.username.toLowerCase() + "-" + id,
             author: journalist.author,
