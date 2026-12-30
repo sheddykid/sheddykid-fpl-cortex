@@ -8,7 +8,7 @@ import { selectLinkedManager } from "../src/fpl/ownership.js";
 import { fplGet as get } from "../src/fpl/api.js";
 import { applyTransfersToPicks, loadPicksWithFallback } from "../src/fpl/picks.js";
 import { gameweekScoreWeights, scoreGameweekPlayers } from "../src/fpl/recommendations.js";
-import { fetchCommunityEvidence } from "../src/fpl/community.js";
+import { fetchCommunityEvidence, fetchJournalistNews } from "../src/fpl/community.js";
 
 const output = (data: unknown, source = "Official Fantasy Premier League API") => ({
   content: [{ type: "text" as const, text: JSON.stringify({
@@ -697,14 +697,16 @@ async function execute(name:string,a:any,userId?:string) {
         : all.filter(p => p.team > 0 && b.teams.some(team => team.id === p.team))
           .filter(p => !a.team_id || p.team === a.team_id)
           .filter(p => p.status !== "a" || Boolean(String(p.news ?? "").trim()));
+      const journalistNews = await fetchJournalistNews(8);
       return {
         players: ps.map(p => ({
           player_id: p.id, name: p.web_name, team: b.teams.find(t => t.id === p.team)?.name,
           status: p.status, chance_of_playing_next_round: p.chance_of_playing_next_round, news: p.news
         })),
         recent_changes: recentChanges.slice(0, 100),
+        journalist_news: journalistNews,
         monitor_checked_at: now,
-        caveat: "Live player news and availability are read from the official FPL feed on each request. FPL fields may lag press conferences; verify late team news."
+        caveat: "Player availability is from the official FPL feed. Journalist posts are fetched only from the allowlisted @JacobsBen X account; reports are not automatically confirmed facts."
       };
     }
     case "get_set_piece_takers": {
