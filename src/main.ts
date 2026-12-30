@@ -2191,6 +2191,7 @@ ${pageMarkup.performance}
   };
 
   let plannerDeadlineTicker: number | null = null;
+  let plannerDeadlineRefreshPending = false;
   const renderPlannerCountdownDigits = (id: string, value: number) => {
     const element = document.getElementById(id);
     if (!element) return;
@@ -2235,8 +2236,21 @@ ${pageMarkup.performance}
     const container = document.getElementById("planner-deadline-countdown");
     if (!container) return;
     const remaining = deadline - Date.now();
-    if (!Number.isFinite(deadline) || remaining <= 0 || remaining > 60 * 60 * 1000) {
+    if (!Number.isFinite(deadline)) {
       container.hidden = true;
+      return;
+    }
+    if (remaining <= 0) {
+      container.hidden = true;
+      if (!plannerDeadlineRefreshPending) {
+        plannerDeadlineRefreshPending = true;
+        if (plannerDeadlineTicker !== null) window.clearInterval(plannerDeadlineTicker);
+        plannerDeadlineTicker = null;
+        window.setTimeout(() => {
+          plannerDeadlineRefreshPending = false;
+          void loadGameweekDeadline(0);
+        }, 1500);
+      }
       return;
     }
     container.hidden = false;
@@ -2259,9 +2273,8 @@ ${pageMarkup.performance}
       renderPlannerCountdownDigits(id, value);
     }
   };
-  const loadGameweekDeadline = async (gameweek: number) => {
+  const loadGameweekDeadline = async (_gameweek: number) => {
     const requestVersion = ++deadlineRequestVersion;
-    setText("planner-deadline-gameweek", `Gameweek ${gameweek}`);
     setText("planner-deadline-time", "Checking official FPL deadline…");
     try {
       const response = await fetch("/api/gameweek-info", { cache: "no-store" });
@@ -2270,26 +2283,28 @@ ${pageMarkup.performance}
       const parsed = gameweekEventsSchema.safeParse(payload);
       if (!parsed.success) throw new Error("The deadline service returned unexpected data.");
       if (requestVersion !== deadlineRequestVersion) return;
-      const event = parsed.data.events.find(item => item.id === gameweek)
-        ?? parsed.data.events.find(item => item.is_next);
+      const now = Date.now();
+      const event = parsed.data.events
+        .filter(item => item.deadline_time && new Date(item.deadline_time).getTime() > now)
+        .sort((a, b) => new Date(a.deadline_time!).getTime() - new Date(b.deadline_time!).getTime())[0];
       if (!event?.deadline_time) {
-        setText("planner-deadline-time", "Deadline not yet published by FPL.");
+        setText("planner-deadline-gameweek", "Next gameweek");
+        setText("planner-deadline-time", "Next deadline not yet published by FPL.");
         const countdown = document.getElementById("planner-deadline-countdown");
         if (countdown) countdown.hidden = true;
+        if (plannerDeadlineTicker !== null) window.clearInterval(plannerDeadlineTicker);
+        plannerDeadlineTicker = null;
         return;
       }
       const deadline = new Date(event.deadline_time);
-      if (Number.isNaN(deadline.getTime())) {
-        setText("planner-deadline-time", "Deadline not yet published by FPL.");
-        return;
-      }
+      setText("planner-deadline-gameweek", `Gameweek ${event.id}`);
       setText("planner-deadline-time", deadline.toLocaleString(undefined, {
         weekday: "short", day: "numeric", month: "short", year: "numeric",
         hour: "numeric", minute: "2-digit", timeZoneName: "short"
       }));
       if (plannerDeadlineTicker !== null) window.clearInterval(plannerDeadlineTicker);
-      updatePlannerDeadlineCountdown(deadline.getTime());
       plannerDeadlineTicker = window.setInterval(() => updatePlannerDeadlineCountdown(deadline.getTime()), 1000);
+      updatePlannerDeadlineCountdown(deadline.getTime());
     } catch (error) {
       if (requestVersion !== deadlineRequestVersion) return;
       setText("planner-deadline-time", error instanceof Error ? error.message : "Deadline unavailable.");
