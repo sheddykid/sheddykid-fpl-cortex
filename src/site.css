@@ -2487,3 +2487,63 @@ td:first-child {
   #stat-points .planner-odometer-track,
   #stat-overall-points .planner-odometer-track{transition:none}
 }
+
+
+/* Shared odometer presentation for Overview and Rank & Chips statistic cards. */
+#stat-rank,
+#stat-points,
+#stat-overall-points,
+#rank-page-rank,
+#rank-page-points{
+  display:inline-flex;
+  align-items:center;
+  min-width:0;
+  max-width:100%;
+  overflow:hidden;
+  white-space:nowrap;
+  vertical-align:top;
+}
+#stat-rank .planner-odometer-wheel,
+#stat-points .planner-odometer-wheel,
+#stat-overall-points .planner-odometer-wheel,
+#rank-page-rank .planner-odometer-wheel,
+#rank-page-points .planner-odometer-wheel{
+  display:inline-block;
+  flex:0 0 .62em;
+  width:.62em;
+  height:1em;
+  overflow:hidden;
+  line-height:1;
+  vertical-align:top;
+}
+#stat-rank .planner-odometer-track,
+#stat-points .planner-odometer-track,
+#stat-overall-points .planner-odometer-track,
+#rank-page-rank .planner-odometer-track,
+#rank-page-points .planner-odometer-track{
+  display:flex;
+  flex-direction:column;
+  transition:transform .72s cubic-bezier(.18,.72,.22,1);
+  will-change:transform;
+}
+#stat-rank .planner-odometer-track>span,
+#stat-points .planner-odometer-track>span,
+#stat-overall-points .planner-odometer-track>span,
+#rank-page-rank .planner-odometer-track>span,
+#rank-page-points .planner-odometer-track>span{
+  display:block;
+  flex:0 0 1em;
+  width:.62em;
+  height:1em;
+  line-height:1;
+  text-align:center;
+}
+.stat-card{min-width:0;overflow:hidden}
+.stat-card strong{min-width:0;max-width:100%;overflow:hidden;white-space:nowrap}
+@media(prefers-reduced-motion:reduce){
+  #stat-rank .planner-odometer-track,
+  #stat-points .planner-odometer-track,
+  #stat-overall-points .planner-odometer-track,
+  #rank-page-rank .planner-odometer-track,
+  #rank-page-points .planner-odometer-track{transition:none}
+}
