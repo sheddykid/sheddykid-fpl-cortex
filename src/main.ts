@@ -2565,7 +2565,7 @@ ${pageMarkup.performance}
       const id = Number(change.player_id);
       if (!Number.isInteger(id) || !belongs(id)) continue;
       const summary = String(change.summary ?? "").trim();
-      if (!summary || /^(fpl\\s+)?news\\s+updated\\.?$/i.test(summary)) continue;
+      if (!summary || /^(fpl\s+)?news\s+updated\.?$/i.test(summary)) continue;
       const player = players.get(id);
       byPlayer.set(id, {
         player_id: id, name: change.name, team: change.team || player?.team || "Club unavailable",
