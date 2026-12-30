@@ -152,7 +152,7 @@ export async function fetchJournalistNews(limit = 8, playerNames: string[] = [])
             .replace(/https?:\/\/[^\s]+/g, "").slice(0, 420);
           const published = tag(block, "pubDate") || tag(block, "published") || tag(block, "updated") || null;
           // Only direct status links from the exact allowlisted account are accepted.
-          const safeLink = new RegExp("^https?:\/\/(?:www\.)?(?:x|twitter)\.com\/" + journalist.username + "\/status\/\d+", "i");
+          const safeLink = new RegExp(String.raw`^https?://(?:www\\.)?(?:x|twitter)\\.com/${journalist.username}/status/\\d+`, "i");
           if (!safeLink.test(url)) return null;
           const id = url.match(/status\/(\d+)/i)?.[1];
           if (!id) return null;
