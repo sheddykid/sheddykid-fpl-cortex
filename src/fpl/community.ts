@@ -116,17 +116,17 @@ export async function fetchJournalistNews(limit = 8): Promise<JournalistNewsItem
     });
     if (!response.ok) return [];
     const xml = (await response.text()).slice(0, 500_000);
-    const blocks = xml.match(/<(?:item|entry)\\b[\\s\\S]*?<\\/(?:item|entry)>/gi) ?? [];
+    const blocks = xml.match(/<(?:item|entry)\b[\s\S]*?<\/(?:item|entry)>/gi) ?? [];
     return blocks.map(block => {
-      const linkTag = /<link\\b[^>]*href=["'][^"']+["'][^>]*\\/?\\s*>/i.exec(block)?.[0] ?? "";
+      const linkTag = /<link\b[^>]*href=["'][^"']+["'][^>]*\/?\s*>/i.exec(block)?.[0] ?? "";
       const url = attr(linkTag, "href") || tag(block, "link");
       const title = tag(block, "title") || tag(block, "description") || "Ben Jacobs update";
       const excerpt = (tag(block, "description") || tag(block, "summary") || title)
-        .replace(/https?:\\/\\/[^\\s]+/g, "").slice(0, 420);
+        .replace(/https?:\/\/[^\s]+/g, "").slice(0, 420);
       const published = tag(block, "pubDate") || tag(block, "published") || tag(block, "updated") || null;
       // Accept only direct status links belonging to the exact allowlisted X account.
-      if (!/^https?:\\/\\/(?:www\\.)?(?:x|twitter)\\.com\\/JacobsBen\\/status\\/\\d+/i.test(url)) return null;
-      const id = url.match(/status\\/(\\d+)/i)?.[1];
+      if (!/^https?:\/\/(?:www\.)?(?:x|twitter)\.com\/JacobsBen\/status\/\d+/i.test(url)) return null;
+      const id = url.match(/status\/(\d+)/i)?.[1];
       if (!id) return null;
       return {
         id: "x-jacobsben-" + id,
