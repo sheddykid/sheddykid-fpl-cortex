@@ -538,6 +538,7 @@ function startApp(root: HTMLDivElement) {
 
   // Rolling odometer for FPL points and rank values. The previous value is
   // retained on each element so every page can animate its own copy.
+  // Persistent independent rolling wheels for Overview rank and other odometer stats.
   const setOdometer = (id: string, value: number | null | undefined) => {
     const element = document.getElementById(id);
     if (!element) return;
@@ -552,72 +553,72 @@ function startApp(root: HTMLDivElement) {
       ? null
       : Number(element.dataset.odometerValue);
     const formatted = nextValue.toLocaleString();
-    if (previousValue === null || !Number.isFinite(previousValue)) {
-      element.textContent = formatted;
+    const nextDigits = String(Math.abs(nextValue));
+    const makeWheel = (digit: string) => {
+      const wheel = document.createElement("span");
+      wheel.className = "planner-odometer-wheel";
+      wheel.setAttribute("aria-hidden", "true");
+      const track = document.createElement("span");
+      track.className = "planner-odometer-track";
+      for (let cycle = 0; cycle < 10; cycle += 1) {
+        for (let number = 9; number >= 0; number -= 1) {
+          const cell = document.createElement("span");
+          cell.textContent = String(number);
+          track.append(cell);
+        }
+      }
+      const position = 20 + (9 - Number(digit));
+      track.style.transform = `translate3d(0, -${position}em, 0)`;
+      wheel.dataset.position = String(position);
+      wheel.dataset.digit = digit;
+      wheel.append(track);
+      return wheel;
+    };
+
+    const currentDigits = element.dataset.odometerDigits;
+    const wheels = Array.from(element.querySelectorAll<HTMLElement>(".planner-odometer-wheel"));
+    if (previousValue === null || !Number.isFinite(previousValue) ||
+        currentDigits !== nextDigits || wheels.length !== nextDigits.length) {
+      const output = document.createDocumentFragment();
+      if (nextValue < 0) output.append(document.createTextNode("−"));
+      for (let index = 0; index < nextDigits.length; index += 1) {
+        if (index > 0 && (nextDigits.length - index) % 3 === 0) {
+          output.append(document.createTextNode(","));
+        }
+        output.append(makeWheel(nextDigits[index]));
+      }
+      element.replaceChildren(output);
       element.dataset.odometerValue = String(nextValue);
+      element.dataset.odometerDigits = nextDigits;
       element.setAttribute("aria-label", formatted);
       return;
     }
     if (previousValue === nextValue) return;
 
-    const previousDigits = Math.abs(previousValue).toLocaleString().replace(/[^0-9]/g, "");
-    const nextDigits = Math.abs(nextValue).toLocaleString().replace(/[^0-9]/g, "");
     const direction = nextValue > previousValue ? 1 : -1;
-    const digitNodes: HTMLElement[] = [];
-    const output = document.createDocumentFragment();
-    const chars = formatted.split("");
-    for (let index = 0; index < chars.length; index += 1) {
-      const char = chars[index];
-      if (!/[0-9]/.test(char)) {
-        output.append(document.createTextNode(char));
-        continue;
+    for (let index = 0; index < nextDigits.length; index += 1) {
+      const wheel = wheels[index];
+      const track = wheel.querySelector<HTMLElement>(".planner-odometer-track");
+      const from = Number(wheel.dataset.digit);
+      const to = Number(nextDigits[index]);
+      if (!track || from === to) continue;
+      const steps = direction < 0
+        ? (from - to + 10) % 10
+        : (to - from + 10) % 10;
+      let position = Number(wheel.dataset.position ?? "20") + direction * steps;
+      if (position < 10 || position > 80) {
+        position = 40 + (9 - to);
+        track.style.transition = "none";
+        track.style.transform = `translate3d(0, -${position}em, 0)`;
+        void track.offsetHeight;
+        track.style.transition = "";
       }
-      const digitIndex = chars.slice(0, index).filter(item => /[0-9]/.test(item)).length;
-      const nextDigit = Number(char);
-      const previousIndex = digitIndex - (nextDigits.length - previousDigits.length);
-      const previousDigit = previousIndex < 0 ? 0 : Number(previousDigits[previousIndex] ?? char);
-      const wrapper = document.createElement("span");
-      wrapper.className = "odometer-digit";
-      wrapper.setAttribute("aria-hidden", "true");
-      if (previousDigit === nextDigit) {
-        wrapper.textContent = char;
-      } else {
-        const track = document.createElement("span");
-        track.className = "odometer-track";
-        const sequence = [previousDigit];
-        let current = previousDigit;
-        while (current !== nextDigit && sequence.length < 11) {
-          current = (current + direction + 10) % 10;
-          sequence.push(current);
-        }
-        for (const digit of sequence) {
-          const item = document.createElement("span");
-          item.textContent = String(digit);
-          track.append(item);
-        }
-        wrapper.append(track);
-        digitNodes.push(track);
-      }
-      output.append(wrapper);
+      wheel.dataset.position = String(position);
+      wheel.dataset.digit = String(to);
+      track.style.transform = `translate3d(0, -${position}em, 0)`;
     }
-
-    // Replace the previous digit nodes on every update; appending caused the
-    // old and new ranks to appear concatenated after a live refresh.
-    element.replaceChildren(output);
     element.dataset.odometerValue = String(nextValue);
     element.setAttribute("aria-label", formatted);
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      for (const track of digitNodes) {
-        track.style.transform = "translateY(-" + (track.children.length - 1) + "em)";
-        track.style.transition = "none";
-      }
-      return;
-    }
-    requestAnimationFrame(() => {
-      for (const track of digitNodes) {
-        track.style.transform = "translateY(-" + (track.children.length - 1) + "em)";
-      }
-    });
   };
 
   const readJson = async (response: Response): Promise<unknown> => {
