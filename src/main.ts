@@ -288,6 +288,11 @@ const injuryReportSchema = z.object({
     news: z.string()
   }).passthrough()),
   recent_changes: z.array(z.object({ player_id: z.number().int(), name: z.string(), team: z.string(), severity: z.string(), summary: z.string(), changed_at: z.string() }).passthrough()).optional(),
+  journalist_news: z.array(z.object({
+    id: z.string(), author: z.string(), handle: z.string(), source: z.string(),
+    title: z.string(), excerpt: z.string(), url: z.string(), published_at: z.string().nullable(),
+    classification: z.enum(["reported", "commentary"])
+  }).passthrough()).optional(),
   monitor_checked_at: z.string().nullable().optional(),
   caveat: z.string().optional()
 }).passthrough();
