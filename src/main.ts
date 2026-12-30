@@ -2196,48 +2196,58 @@ ${pageMarkup.performance}
     const element = document.getElementById(id);
     if (!element) return;
     const next = String(value).padStart(2, "0");
-    const previous = element.dataset.countdownDigits ?? next;
-    const fragment = document.createDocumentFragment();
-    const tracks: Array<{ track: HTMLElement; steps: number }> = [];
-    for (let index = 0; index < next.length; index += 1) {
-      const from = Number(previous[index] ?? next[index]);
-      const to = Number(next[index]);
+    const current = element.dataset.countdownDigits;
+    const makeWheel = (digit: string) => {
       const wheel = document.createElement("span");
       wheel.className = "planner-odometer-wheel";
       wheel.setAttribute("aria-hidden", "true");
-      if (from === to) {
-        wheel.textContent = next[index];
-      } else {
-        const track = document.createElement("span");
-        track.className = "planner-odometer-track";
-        const sequence = [from];
-        let digit = from;
-        let steps = 0;
-        while (digit !== to && steps < 10) {
-          digit = (digit + 9) % 10;
-          sequence.push(digit);
-          steps += 1;
-        }
-        for (const number of sequence) {
+      const track = document.createElement("span");
+      track.className = "planner-odometer-track";
+      // The strip counts down vertically: 6 is followed by 5, then 4, etc.
+      for (let cycle = 0; cycle < 10; cycle += 1) {
+        for (let number = 9; number >= 0; number -= 1) {
           const cell = document.createElement("span");
           cell.textContent = String(number);
           track.append(cell);
         }
-        wheel.append(track);
-        tracks.push({ track, steps });
       }
-      fragment.append(wheel);
+      const position = 20 + (9 - Number(digit));
+      track.style.transform = `translate3d(0, -${position}em, 0)`;
+      wheel.dataset.position = String(position);
+      wheel.dataset.digit = digit;
+      wheel.append(track);
+      return wheel;
+    };
+    const wheels = Array.from(element.querySelectorAll<HTMLElement>(".planner-odometer-wheel"));
+    if (!current || current.length !== next.length || wheels.length !== next.length) {
+      element.replaceChildren(...Array.from(next, digit => makeWheel(digit)));
+      element.dataset.countdownDigits = next;
+      element.setAttribute("aria-label", next);
+      return;
     }
-    element.replaceChildren(fragment);
+    for (let index = 0; index < next.length; index += 1) {
+      const wheel = wheels[index];
+      const track = wheel.querySelector<HTMLElement>(".planner-odometer-track");
+      const from = Number(wheel.dataset.digit);
+      const to = Number(next[index]);
+      if (!track || from === to) continue;
+      // Each digit owns a persistent wheel. A 6 -> 5 change moves that wheel
+      // upward exactly one row; unchanged digits do not move at all.
+      const steps = (from - to + 10) % 10;
+      let position = Number(wheel.dataset.position ?? "20") + steps;
+      if (position > 80) {
+        position = 20 + (9 - to);
+        track.style.transition = "none";
+        track.style.transform = `translate3d(0, -${position}em, 0)`;
+        void track.offsetHeight;
+        track.style.transition = "";
+      }
+      wheel.dataset.position = String(position);
+      wheel.dataset.digit = String(to);
+      track.style.transform = `translate3d(0, -${position}em, 0)`;
+    }
     element.dataset.countdownDigits = next;
     element.setAttribute("aria-label", next);
-    // Commit the starting position before moving each changed digit's wheel.
-    for (const { track } of tracks) void track.offsetHeight;
-    requestAnimationFrame(() => {
-      for (const { track, steps } of tracks) {
-        track.style.transform = `translate3d(0, -${steps}em, 0)`;
-      }
-    });
   };
   const updatePlannerDeadlineCountdown = (deadline: number) => {
     const container = document.getElementById("planner-deadline-countdown");
