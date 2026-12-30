@@ -2190,6 +2190,75 @@ ${pageMarkup.performance}
     if (modal) modal.hidden = true;
   };
 
+  let plannerDeadlineTicker: number | null = null;
+  const renderPlannerCountdownDigits = (id: string, value: number) => {
+    const element = document.getElementById(id);
+    if (!element) return;
+    const next = String(value).padStart(2, "0");
+    const previous = element.dataset.countdownDigits ?? String(value + 1).padStart(2, "0");
+    const fragment = document.createDocumentFragment();
+    const tracks: HTMLElement[] = [];
+    for (let index = 0; index < next.length; index += 1) {
+      const from = Number(previous[index] ?? next[index]);
+      const to = Number(next[index]);
+      const wrapper = document.createElement("span");
+      wrapper.className = "odometer-digit";
+      wrapper.setAttribute("aria-hidden", "true");
+      if (from === to) wrapper.textContent = next[index];
+      else {
+        const track = document.createElement("span");
+        track.className = "odometer-track";
+        const sequence = [from];
+        let digit = from;
+        while (digit !== to && sequence.length < 11) {
+          digit = (digit + 9) % 10;
+          sequence.push(digit);
+        }
+        for (const number of sequence) {
+          const cell = document.createElement("span");
+          cell.textContent = String(number);
+          track.append(cell);
+        }
+        wrapper.append(track);
+        tracks.push(track);
+      }
+      fragment.append(wrapper);
+    }
+    element.replaceChildren(fragment);
+    element.dataset.countdownDigits = next;
+    element.setAttribute("aria-label", next);
+    requestAnimationFrame(() => {
+      for (const track of tracks) track.style.transform = "translateY(-" + (track.children.length - 1) + "em)";
+    });
+  };
+  const updatePlannerDeadlineCountdown = (deadline: number) => {
+    const container = document.getElementById("planner-deadline-countdown");
+    if (!container) return;
+    const remaining = deadline - Date.now();
+    if (!Number.isFinite(deadline) || remaining <= 0 || remaining > 60 * 60 * 1000) {
+      container.hidden = true;
+      return;
+    }
+    container.hidden = false;
+    const seconds = Math.max(0, Math.ceil(remaining / 1000));
+    const units = [
+      ["planner-countdown-hours", Math.floor(seconds / 3600), "h"],
+      ["planner-countdown-minutes", Math.floor((seconds % 3600) / 60), "m"],
+      ["planner-countdown-seconds", seconds % 60, "s"]
+    ] as const;
+    for (const [id, value, suffix] of units) {
+      let unit = document.getElementById(id);
+      if (!unit) {
+        unit = document.createElement("span");
+        unit.className = "planner-countdown-unit";
+        const digit = document.createElement("strong");
+        digit.id = id;
+        unit.append(digit, document.createTextNode(suffix));
+        container.append(unit);
+      }
+      renderPlannerCountdownDigits(id, value);
+    }
+  };
   const loadGameweekDeadline = async (gameweek: number) => {
     const requestVersion = ++deadlineRequestVersion;
     setText("planner-deadline-gameweek", `Gameweek ${gameweek}`);
@@ -2201,23 +2270,26 @@ ${pageMarkup.performance}
       const parsed = gameweekEventsSchema.safeParse(payload);
       if (!parsed.success) throw new Error("The deadline service returned unexpected data.");
       if (requestVersion !== deadlineRequestVersion) return;
-      const event = parsed.data.events.find(item => item.id === gameweek);
+      const event = parsed.data.events.find(item => item.id === gameweek)
+        ?? parsed.data.events.find(item => item.is_next);
       if (!event?.deadline_time) {
         setText("planner-deadline-time", "Deadline not yet published by FPL.");
+        const countdown = document.getElementById("planner-deadline-countdown");
+        if (countdown) countdown.hidden = true;
         return;
       }
       const deadline = new Date(event.deadline_time);
-      setText("planner-deadline-time", Number.isNaN(deadline.getTime())
-        ? "Deadline not yet published by FPL."
-        : deadline.toLocaleString(undefined, {
-          weekday: "short",
-          day: "numeric",
-          month: "short",
-          year: "numeric",
-          hour: "numeric",
-          minute: "2-digit",
-          timeZoneName: "short"
-        }));
+      if (Number.isNaN(deadline.getTime())) {
+        setText("planner-deadline-time", "Deadline not yet published by FPL.");
+        return;
+      }
+      setText("planner-deadline-time", deadline.toLocaleString(undefined, {
+        weekday: "short", day: "numeric", month: "short", year: "numeric",
+        hour: "numeric", minute: "2-digit", timeZoneName: "short"
+      }));
+      if (plannerDeadlineTicker !== null) window.clearInterval(plannerDeadlineTicker);
+      updatePlannerDeadlineCountdown(deadline.getTime());
+      plannerDeadlineTicker = window.setInterval(() => updatePlannerDeadlineCountdown(deadline.getTime()), 1000);
     } catch (error) {
       if (requestVersion !== deadlineRequestVersion) return;
       setText("planner-deadline-time", error instanceof Error ? error.message : "Deadline unavailable.");
