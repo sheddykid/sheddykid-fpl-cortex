@@ -97,54 +97,72 @@ export async function fetchCommunityEvidence(query?: string, limit = 10) {
 
 export type JournalistNewsItem = {
   id: string;
-  author: "Ben Jacobs";
-  handle: "@JacobsBen";
+  author: "Fabrizio Romano" | "David Ornstein" | "Ben Jacobs";
+  handle: "@FabrizioRomano" | "@David_Ornstein" | "@JacobsBen";
   source: "X";
   title: string;
   excerpt: string;
   url: string;
   published_at: string | null;
-  classification: "reported" | "commentary";
+  classification: "reported";
 };
 
-export async function fetchJournalistNews(limit = 8): Promise<JournalistNewsItem[]> {
-  const feed = "https://rsshub.app/twitter/user/JacobsBen/readable=1&includeRts=0";
-  try {
-    const response = await fetch(feed, {
-      headers: { "user-agent": "FPL-Cortex/1.0 journalist-news" },
-      signal: AbortSignal.timeout(9000)
-    });
-    if (!response.ok) return [];
-    const xml = (await response.text()).slice(0, 500_000);
-    const blocks = xml.match(/<(?:item|entry)\b[\s\S]*?<\/(?:item|entry)>/gi) ?? [];
-    return blocks.map(block => {
-      const linkTag = /<link\b[^>]*href=["'][^"']+["'][^>]*\/?\s*>/i.exec(block)?.[0] ?? "";
-      const url = attr(linkTag, "href") || tag(block, "link");
-      const title = tag(block, "title") || tag(block, "description") || "Ben Jacobs update";
-      const excerpt = (tag(block, "description") || tag(block, "summary") || title)
-        .replace(/https?:\/\/[^\s]+/g, "").slice(0, 420);
-      const published = tag(block, "pubDate") || tag(block, "published") || tag(block, "updated") || null;
-      // Accept only direct status links belonging to the exact allowlisted X account.
-      if (!/^https?:\/\/(?:www\.)?(?:x|twitter)\.com\/JacobsBen\/status\/\d+/i.test(url)) return null;
-      const id = url.match(/status\/(\d+)/i)?.[1];
-      if (!id) return null;
-      return {
-        id: "x-jacobsben-" + id,
-        author: "Ben Jacobs" as const,
-        handle: "@JacobsBen" as const,
-        source: "X" as const,
-        title: title.slice(0, 220),
-        excerpt,
-        url,
-        published_at: published,
-        classification: /confirmed|here we go|officially|completed|signed|agreed/i.test(title + " " + excerpt)
-          ? "reported" as const : "commentary" as const
-      };
-    }).filter((item): item is JournalistNewsItem => item !== null)
-      .filter((item, index, all) => all.findIndex(other => other.id === item.id) === index)
-      .sort((a, b) => String(b.published_at ?? "").localeCompare(String(a.published_at ?? "")))
-      .slice(0, limit);
-  } catch {
-    return [];
-  }
+const ALLOWLISTED_JOURNALISTS = [
+  { author: "Fabrizio Romano", handle: "@FabrizioRomano", username: "FabrizioRomano" },
+  { author: "David Ornstein", handle: "@David_Ornstein", username: "David_Ornstein" },
+  { author: "Ben Jacobs", handle: "@JacobsBen", username: "JacobsBen" }
+] as const;
+
+export async function fetchJournalistNews(limit = 8, playerNames: string[] = []): Promise<JournalistNewsItem[]> {
+  const relevanceTerms = [
+    "injury", "injured", "fitness", "unavailable", "return", "returns", "doubtful",
+    "suspension", "suspended", "transfer", "signing", "signed", "loan", "minutes",
+    "starting", "lineup", "line-up", "press conference", "hamstring", "knock",
+    "manager", "premier league", "club", "medical", "deal", "agreed", "out for"
+  ];
+  const names = playerNames.map(name => name.trim().toLowerCase()).filter(name => name.length >= 4);
+  const feeds = await Promise.all(ALLOWLISTED_JOURNALISTS.map(async journalist => {
+    const feed = "https://rsshub.app/twitter/user/" + journalist.username + "/readable=1&includeRts=0";
+    try {
+      const response = await fetch(feed, {
+        headers: { "user-agent": "FPL-Cortex/1.0 journalist-news" },
+        signal: AbortSignal.timeout(9000)
+      });
+      if (!response.ok) return [];
+      const xml = (await response.text()).slice(0, 500_000);
+      const blocks = xml.match(/<(?:item|entry)\b[\s\S]*?<\/(?:item|entry)>/gi) ?? [];
+      return blocks.map(block => {
+        const linkTag = /<link\b[^>]*href=["'][^"']+["'][^>]*\/?\s*>/i.exec(block)?.[0] ?? "";
+        const url = attr(linkTag, "href") || tag(block, "link");
+        const title = tag(block, "title") || tag(block, "description") || journalist.author + " update";
+        const excerpt = (tag(block, "description") || tag(block, "summary") || title)
+          .replace(/https?:\/\/[^\s]+/g, "").slice(0, 420);
+        const published = tag(block, "pubDate") || tag(block, "published") || tag(block, "updated") || null;
+        // Accept only direct status links from the exact allowlisted account.
+        const safeLink = new RegExp("^https?:\\/\\/(?:www\\.)?(?:x|twitter)\\.com\\/" + journalist.username + "\\/status\\/\\d+", "i");
+        if (!safeLink.test(url)) return null;
+        const id = url.match(/status\/(\d+)/i)?.[1];
+        if (!id) return null;
+        const text = (title + " " + excerpt).toLowerCase();
+        if (names.length && !names.some(name => text.includes(name)) && !relevanceTerms.some(term => text.includes(term))) return null;
+        return {
+          id: "x-" + journalist.username.toLowerCase() + "-" + id,
+          author: journalist.author,
+          handle: journalist.handle,
+          source: "X" as const,
+          title: title.slice(0, 220),
+          excerpt,
+          url,
+          published_at: published,
+          classification: "reported" as const
+        };
+      }).filter((item): item is JournalistNewsItem => item !== null);
+    } catch {
+      return [];
+    }
+  }));
+  return feeds.flat()
+    .filter((item, index, all) => all.findIndex(other => other.id === item.id) === index)
+    .sort((a, b) => String(b.published_at ?? "").localeCompare(String(a.published_at ?? "")))
+    .slice(0, limit);
 }
