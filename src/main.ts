@@ -2569,7 +2569,7 @@ ${pageMarkup.performance}
     }
     const items: Item[] = [...byPlayer.values()];
     for (const post of report.journalist_news ?? []) items.push({
-      id: post.id, title: post.title, subtitle: "Ben Jacobs · @JacobsBen · X",
+      id: post.id, title: post.title, subtitle: post.author + " · " + post.handle + " · X",
       summary: (post.excerpt || post.title).slice(0, 180), detail: post.excerpt || post.title,
       url: post.url, date: post.published_at ?? report.monitor_checked_at ?? new Date().toISOString(),
       kind: "journalist", severity: post.classification
@@ -2637,7 +2637,7 @@ ${pageMarkup.performance}
     const count = renderInjuryChangeSummary(report);
     setText("news-inbox-count", String(count) + (count === 1 ? " item" : " items"));
     const journalistCount = report.journalist_news?.length ?? 0;
-    setText("news-inbox-updated", (report.monitor_checked_at ? "Last checked " + formatDate(report.monitor_checked_at) : "Latest feed; update time unavailable") + (journalistCount ? " · " + journalistCount + " Ben Jacobs posts" : " · Journalist feed unavailable or empty"));
+    setText("news-inbox-updated", (report.monitor_checked_at ? "Last checked " + formatDate(report.monitor_checked_at) : "Latest feed; update time unavailable") + (journalistCount ? " · " + journalistCount + " journalist posts" : " · Journalist feed unavailable or empty"));
   };
 
   const renderFullInjuryReport = (report: z.infer<typeof injuryReportSchema>) => {
