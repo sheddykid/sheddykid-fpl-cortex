@@ -697,7 +697,7 @@ async function execute(name:string,a:any,userId?:string) {
         : all.filter(p => p.team > 0 && b.teams.some(team => team.id === p.team))
           .filter(p => !a.team_id || p.team === a.team_id)
           .filter(p => p.status !== "a" || Boolean(String(p.news ?? "").trim()));
-      const journalistNews = await fetchJournalistNews(8);
+      const journalistNews = await fetchJournalistNews(8, all.map(player => player.web_name));
       return {
         players: ps.map(p => ({
           player_id: p.id, name: p.web_name, team: b.teams.find(t => t.id === p.team)?.name,
