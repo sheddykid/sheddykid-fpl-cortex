@@ -2412,3 +2412,30 @@ td:first-child {
 @media(prefers-reduced-motion:reduce){
   .topbar-gw-unit strong .planner-odometer-track{transition:none}
 }
+
+/* Overview overall-rank digits use the same independent persistent wheels. */
+#stat-rank .planner-odometer-wheel{
+  display:inline-block;
+  width:.62em;
+  height:1em;
+  overflow:hidden;
+  vertical-align:top;
+  line-height:1;
+}
+#stat-rank .planner-odometer-track{
+  display:flex;
+  flex-direction:column;
+  transform:translate3d(0,0,0);
+  transition:transform .72s cubic-bezier(.18,.72,.22,1);
+  will-change:transform;
+}
+#stat-rank .planner-odometer-track>span{
+  display:block;
+  flex:0 0 1em;
+  height:1em;
+  line-height:1;
+  text-align:center;
+}
+@media(prefers-reduced-motion:reduce){
+  #stat-rank .planner-odometer-track{transition:none}
+}
