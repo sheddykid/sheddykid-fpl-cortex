@@ -2332,7 +2332,7 @@ ${pageMarkup.performance}
   const renderGameweekPlan = (plan: GameweekPlan) => {
     if (activePage === "planner") void loadGameweekDeadline(plan.gameweek);
     setOdometer("stat-overall-points", plan.overall_points);
-    setOdometer("stat-rank", plan.rank);
+    // Overview rank is owned by the live team snapshot renderer.
     setText("plan-free-transfers", currentTeam?.live?.free_transfers?.toString() ?? "—");
     setText("plan-formation", plan.formation);
     setText("plan-bank", plan.bank_m === null ? "—" : `£${plan.bank_m.toFixed(1)}m`);
@@ -3288,7 +3288,16 @@ ${pageMarkup.performance}
     setOdometer("stat-points", livePoints);
     setText("stat-gameweek", currentGameweek ? `GW ${currentGameweek} · in progress` : "Current FPL gameweek unavailable");
     setOdometer("stat-overall-points", liveOverallPoints);
-    setOdometer("stat-rank", liveOverallRank);
+    const rankElement = document.getElementById("stat-rank");
+    const priorRank = previousGameweek?.overall_rank ?? null;
+    const rankAlreadyInitialized = rankElement?.dataset.odometerValue !== undefined;
+    if (!rankAlreadyInitialized && priorRank && liveOverallRank && priorRank !== liveOverallRank) {
+      // Seed each wheel with the last completed rank, then roll to the live rank.
+      setOdometer("stat-rank", priorRank);
+      window.requestAnimationFrame(() => setOdometer("stat-rank", liveOverallRank));
+    } else {
+      setOdometer("stat-rank", liveOverallRank);
+    }
     const rankTrend = document.getElementById("stat-rank-trend");
     if (rankTrend) {
       rankTrend.className = "rank-trend";
