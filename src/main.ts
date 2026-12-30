@@ -2555,7 +2555,7 @@ ${pageMarkup.performance}
       const status = String(player.status ?? "a");
       const severity = status === "i" || status === "u" || chance === 0 ? "urgent" : status === "d" || (chance !== null && chance < 75) ? "warning" : "update";
       const summary = news || (status !== "a" ? "Availability status: " + status : chance !== null ? "Chance of playing: " + chance + "%" : "Current FPL player update.");
-      byPlayer.set(id, { id: "fpl-" + id + "-" + summary.slice(0, 70), title: player.name, subtitle: player.team ?? "FPL player", summary: summary.slice(0, 180), detail: news || summary, date: report.monitor_checked_at ?? new Date().toISOString(), kind: "fpl", severity, status, chance });
+      byPlayer.set(id, { id: "fpl-" + id + "-" + status + "-" + chance + "-" + summary.slice(0, 70), title: player.name, subtitle: player.team ?? "FPL player", summary: summary.slice(0, 180), detail: news || summary, date: report.monitor_checked_at ?? new Date().toISOString(), kind: "fpl", severity, status, chance });
     }
     for (const change of report.recent_changes ?? []) {
       const id = Number(change.player_id);
@@ -2568,18 +2568,18 @@ ${pageMarkup.performance}
       }
     }
     const items: Item[] = [...byPlayer.values()];
-    if (mode === "all" || mode === "urgent") {
-      for (const post of report.journalist_news ?? []) items.push({
-        id: post.id, title: post.title, subtitle: "Ben Jacobs · @JacobsBen · X",
-        summary: (post.excerpt || post.title).slice(0, 180), detail: post.excerpt || post.title,
-        url: post.url, date: post.published_at ?? report.monitor_checked_at ?? new Date().toISOString(),
-        kind: "journalist", severity: post.classification
-      });
-    }
+    for (const post of report.journalist_news ?? []) items.push({
+      id: post.id, title: post.title, subtitle: "Ben Jacobs · @JacobsBen · X",
+      summary: (post.excerpt || post.title).slice(0, 180), detail: post.excerpt || post.title,
+      url: post.url, date: post.published_at ?? report.monitor_checked_at ?? new Date().toISOString(),
+      kind: "journalist", severity: post.classification
+    });
     const readIds = readNewsIds();
     const unreadCount = items.filter(item => !readIds.has(item.id)).length;
     updateNewsBadge(unreadCount);
-    const visible = items.filter(item => mode !== "urgent" || item.severity === "urgent")
+    const visible = items.filter(item => mode === "urgent"
+      ? item.kind === "fpl" && item.severity === "urgent"
+      : (mode === "owned" || mode === "watchlist") ? item.kind === "fpl" : true)
       .sort((a, b) => Number(readIds.has(a.id)) - Number(readIds.has(b.id)) || b.date.localeCompare(a.date));
     if (!visible.length) {
       const empty = document.createElement("p");
