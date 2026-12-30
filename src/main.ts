@@ -1087,7 +1087,7 @@ function startApp(root: HTMLDivElement) {
       const section = page.section !== pageNavigation[index - 1]?.section
         ? `<p class="nav-section">${page.section}</p>`
         : "";
-      return `${section}<a class="nav-link" href="#/${page.id}" data-page-link="${page.id}">${page.label}</a>`;
+      return `${section}<a class="nav-link" href="#/${page.id}" data-page-link="${page.id}">${page.label}${page.id === "news-inbox" ? '<span id="news-inbox-badge" class="nav-unread-badge" hidden></span>' : ""}</a>`;
     }).join("");
 
     root.innerHTML = `
