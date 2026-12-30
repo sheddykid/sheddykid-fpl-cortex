@@ -1527,9 +1527,18 @@ ${pageMarkup.performance}
       if (requestVersion !== teamRequestVersion) return;
 
       renderTeam(teamResult.data);
+      latestInjuryReport = null;
       setNotice("team-notice", "");
       if (content) content.hidden = false;
       await showPage(activePage);
+      if (!latestInjuryReport) {
+        void callMcpTool("get_injury_report").then(response => {
+          const parsed = injuryReportSchema.safeParse(response);
+          if (!parsed.success || requestVersion !== teamRequestVersion) return;
+          latestInjuryReport = parsed.data;
+          renderInjuryChangeSummary(parsed.data);
+        }).catch(() => undefined);
+      }
     } catch (error) {
       if (requestVersion !== teamRequestVersion) return;
       setText("team-title", "Team data unavailable");
