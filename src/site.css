@@ -2357,3 +2357,31 @@ td:first-child {
 .planner-countdown-unit .odometer-track{display:flex;flex-direction:column;transition:transform .45s cubic-bezier(.2,.75,.25,1)}
 .planner-countdown-unit .odometer-track>span{height:1em;line-height:1em}
 @media(max-width:560px){.planner-deadline{gap:8px}.planner-deadline-right{gap:5px}.planner-deadline-countdown{gap:2px}.planner-countdown-unit{font-size:9px}.planner-countdown-unit strong{height:25px;min-width:2ch;padding:0 2px;font-size:12px}.planner-deadline-icon{font-size:18px}}
+
+
+/* Each planner countdown numeral is an independent vertical odometer wheel. */
+.planner-countdown-unit strong .planner-odometer-wheel{
+  display:inline-block;
+  width:.62em;
+  height:1em;
+  overflow:hidden;
+  vertical-align:top;
+  line-height:1;
+}
+.planner-countdown-unit strong .planner-odometer-track{
+  display:flex;
+  flex-direction:column;
+  transform:translate3d(0,0,0);
+  transition:transform .72s cubic-bezier(.18,.72,.22,1);
+  will-change:transform;
+}
+.planner-countdown-unit strong .planner-odometer-track>span{
+  display:block;
+  flex:0 0 1em;
+  height:1em;
+  line-height:1;
+  text-align:center;
+}
+@media(prefers-reduced-motion:reduce){
+  .planner-countdown-unit strong .planner-odometer-track{transition:none}
+}
