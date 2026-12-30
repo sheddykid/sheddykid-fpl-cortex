@@ -2439,3 +2439,51 @@ td:first-child {
 @media(prefers-reduced-motion:reduce){
   #stat-rank .planner-odometer-track{transition:none}
 }
+
+
+/* Keep every Overview odometer inside its statistic card on narrow screens. */
+#stat-points,
+#stat-overall-points,
+#stat-rank{
+  display:inline-flex;
+  align-items:center;
+  min-width:0;
+  max-width:100%;
+  overflow:hidden;
+  white-space:nowrap;
+  vertical-align:top;
+}
+#stat-points .planner-odometer-wheel,
+#stat-overall-points .planner-odometer-wheel{
+  display:inline-block;
+  flex:0 0 .62em;
+  width:.62em;
+  height:1em;
+  overflow:hidden;
+  vertical-align:top;
+  line-height:1;
+}
+#stat-points .planner-odometer-track,
+#stat-overall-points .planner-odometer-track{
+  display:flex;
+  flex-direction:column;
+  transform:translate3d(0,0,0);
+  transition:transform .72s cubic-bezier(.18,.72,.22,1);
+  will-change:transform;
+}
+#stat-points .planner-odometer-track>span,
+#stat-overall-points .planner-odometer-track>span{
+  display:block;
+  flex:0 0 1em;
+  width:.62em;
+  height:1em;
+  line-height:1;
+  text-align:center;
+}
+.stat-card{min-width:0;overflow:hidden}
+.stat-card strong{display:block;min-width:0;max-width:100%;overflow:hidden;white-space:nowrap}
+.stat-card strong:has(#stat-rank){display:flex;align-items:center;gap:6px}
+@media(prefers-reduced-motion:reduce){
+  #stat-points .planner-odometer-track,
+  #stat-overall-points .planner-odometer-track{transition:none}
+}
