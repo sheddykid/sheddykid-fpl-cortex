@@ -93,3 +93,58 @@ export async function fetchCommunityEvidence(query?: string, limit = 10) {
     caveat: "Community posts are opinions and may be stale, speculative or incomplete. Check the linked source before acting."
   };
 }
+
+
+export type JournalistNewsItem = {
+  id: string;
+  author: "Ben Jacobs";
+  handle: "@JacobsBen";
+  source: "X";
+  title: string;
+  excerpt: string;
+  url: string;
+  published_at: string | null;
+  classification: "reported" | "commentary";
+};
+
+export async function fetchJournalistNews(limit = 8): Promise<JournalistNewsItem[]> {
+  const feed = "https://rsshub.app/twitter/user/JacobsBen/readable=1&includeRts=0";
+  try {
+    const response = await fetch(feed, {
+      headers: { "user-agent": "FPL-Cortex/1.0 journalist-news" },
+      signal: AbortSignal.timeout(9000)
+    });
+    if (!response.ok) return [];
+    const xml = (await response.text()).slice(0, 500_000);
+    const blocks = xml.match(/<(?:item|entry)\\b[\\s\\S]*?<\\/(?:item|entry)>/gi) ?? [];
+    return blocks.map(block => {
+      const linkTag = /<link\\b[^>]*href=["'][^"']+["'][^>]*\\/?\\s*>/i.exec(block)?.[0] ?? "";
+      const url = attr(linkTag, "href") || tag(block, "link");
+      const title = tag(block, "title") || tag(block, "description") || "Ben Jacobs update";
+      const excerpt = (tag(block, "description") || tag(block, "summary") || title)
+        .replace(/https?:\\/\\/[^\\s]+/g, "").slice(0, 420);
+      const published = tag(block, "pubDate") || tag(block, "published") || tag(block, "updated") || null;
+      // Accept only direct status links belonging to the exact allowlisted X account.
+      if (!/^https?:\\/\\/(?:www\\.)?(?:x|twitter)\\.com\\/JacobsBen\\/status\\/\\d+/i.test(url)) return null;
+      const id = url.match(/status\\/(\\d+)/i)?.[1];
+      if (!id) return null;
+      return {
+        id: "x-jacobsben-" + id,
+        author: "Ben Jacobs" as const,
+        handle: "@JacobsBen" as const,
+        source: "X" as const,
+        title: title.slice(0, 220),
+        excerpt,
+        url,
+        published_at: published,
+        classification: /confirmed|here we go|officially|completed|signed|agreed/i.test(title + " " + excerpt)
+          ? "reported" as const : "commentary" as const
+      };
+    }).filter((item): item is JournalistNewsItem => item !== null)
+      .filter((item, index, all) => all.findIndex(other => other.id === item.id) === index)
+      .sort((a, b) => String(b.published_at ?? "").localeCompare(String(a.published_at ?? "")))
+      .slice(0, limit);
+  } catch {
+    return [];
+  }
+}
