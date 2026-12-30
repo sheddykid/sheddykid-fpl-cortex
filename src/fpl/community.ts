@@ -21,7 +21,7 @@ const clean = (value: string) => value
   .replace(/\s+/g, " ").trim();
 
 const tag = (block: string, name: string) => {
-  const match = new RegExp(`<${name}[^>]*>([\\s\\S]*?)</${name}>`, "i").exec(block);
+  const match = new RegExp(`<${name}[^>]*>([\s\S]*?)</${name}>`, "i").exec(block);
   return match ? clean(match[1]) : "";
 };
 
@@ -143,18 +143,18 @@ export async function fetchJournalistNews(limit = 8, playerNames: string[] = [])
           return [];
         }
         const xml = (await response.text()).slice(0, 500_000);
-        const blocks = xml.match(/<(?:item|entry)\\b[\\s\\S]*?<\\/(?:item|entry)>/gi) ?? [];
+        const blocks = xml.match(/<(?:item|entry)\b[\s\S]*?<\/(?:item|entry)>/gi) ?? [];
         return blocks.map(block => {
-          const linkTag = /<link\\b[^>]*href=["'][^"']+["'][^>]*\\/?\\s*>/i.exec(block)?.[0] ?? "";
+          const linkTag = /<link\b[^>]*href=["'][^"']+["'][^>]*\/?\s*>/i.exec(block)?.[0] ?? "";
           const url = attr(linkTag, "href") || tag(block, "link");
           const title = tag(block, "title") || tag(block, "description") || journalist.author + " update";
           const excerpt = (tag(block, "description") || tag(block, "summary") || title)
-            .replace(/https?:\\/\\/[^\\s]+/g, "").slice(0, 420);
+            .replace(/https?:\/\/[^\s]+/g, "").slice(0, 420);
           const published = tag(block, "pubDate") || tag(block, "published") || tag(block, "updated") || null;
           // Only direct status links from the exact allowlisted account are accepted.
-          const safeLink = new RegExp("^https?:\\/\\/(?:www\\.)?(?:x|twitter)\\.com\\/" + journalist.username + "\\/status\\/\\d+", "i");
+          const safeLink = new RegExp("^https?:\/\/(?:www\.)?(?:x|twitter)\.com\/" + journalist.username + "\/status\/\d+", "i");
           if (!safeLink.test(url)) return null;
-          const id = url.match(/status\\/(\\d+)/i)?.[1];
+          const id = url.match(/status\/(\d+)/i)?.[1];
           if (!id) return null;
           const text = (title + " " + excerpt).toLowerCase();
           if (names.length && !names.some(name => text.includes(name)) && !relevanceTerms.some(term => text.includes(term))) return null;
