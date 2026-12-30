@@ -639,12 +639,73 @@ async function execute(name:string,a:any,userId?:string) {
     case "get_injury_report": {
       const db = getDb();
       const season = await checked<any>(db.from("seasons").select("id").eq("is_current", true).limit(1).maybeSingle());
-      const monitor = season ? await checked<any>(
-        db.from("system_state").select("value,updated_at").eq("key", "injury_monitor:" + season.id).maybeSingle()
+      const monitorKey = season ? "injury_monitor:" + season.id : null;
+      const monitor = monitorKey ? await checked<any>(
+        db.from("system_state").select("value,updated_at").eq("key", monitorKey).maybeSingle()
       ) : null;
-      const recentChanges = (monitor?.value?.recent_changes ?? []).slice(0, 30);
-      const ps=a.player_id?[find(a.player_id)]:all.filter(p=>p.team > 0 && b.teams.some(team => team.id === p.team)).filter(p=>!a.team_id||p.team===a.team_id).filter(p=>p.status!=="a"||p.news);
-      return {players:ps.map(p=>({player_id:p.id,name:p.web_name,team:b.teams.find(t=>t.id===p.team)?.name,status:p.status,chance_of_playing_next_round:p.chance_of_playing_next_round,news:p.news})),recent_changes:recentChanges,monitor_checked_at:monitor?.value?.checked_at ?? monitor?.updated_at ?? null,caveat:"FPL availability fields may lag press conferences; verify late team news. Change history starts after the first successful monitoring baseline."};
+      const previousPlayers = monitor?.value?.players ?? {};
+      const now = new Date().toISOString();
+      const currentPlayers: Record<string, any> = {};
+      const recentChanges = Array.isArray(monitor?.value?.recent_changes) ? monitor.value.recent_changes : [];
+      for (const p of all) {
+        const team = b.teams.find(candidate => Number(candidate.id) === Number(p.team));
+        const current = {
+          name: String(p.web_name ?? "Unknown"),
+          team: String(team?.name ?? "Unknown"),
+          status: String(p.status ?? "a"),
+          chance: p.chance_of_playing_next_round ?? null,
+          news: String(p.news ?? "")
+        };
+        currentPlayers[String(p.id)] = current;
+        const previous = previousPlayers[String(p.id)];
+        if (!previous) continue;
+        const statusChanged = previous.status !== current.status;
+        const chanceChanged = previous.chance !== current.chance;
+        const newsChanged = previous.news !== current.news;
+        if (!statusChanged && !chanceChanged && !newsChanged) continue;
+        const unavailable = current.status === "i" || current.status === "u" || current.chance === 0;
+        const improved = (previous.status !== "a" && current.status === "a")
+          || (typeof previous.chance === "number"
+            && (current.chance === null || (typeof current.chance === "number" && current.chance > previous.chance)));
+        const details: string[] = [];
+        if (statusChanged) details.push("status " + previous.status + " → " + current.status);
+        if (chanceChanged) details.push("chance " + (previous.chance ?? "unknown") + "% → " + (current.chance ?? "unknown") + "%");
+        if (newsChanged) details.push("FPL news updated");
+        recentChanges.unshift({
+          player_id: Number(p.id), name: current.name, team: current.team,
+          previous_status: previous.status, status: current.status,
+          previous_chance: previous.chance, chance: current.chance,
+          change_type: unavailable ? "availability_declined" : improved ? "availability_improved" : "news_or_status_update",
+          severity: unavailable ? "urgent" : improved ? "improved" : "update",
+          summary: details.join("; "), news: current.news, changed_at: now
+        });
+      }
+      if (monitorKey) {
+        await checked(db.from("system_state").upsert({
+          key: monitorKey,
+          value: {
+            players: currentPlayers,
+            recent_changes: recentChanges.slice(0, 100),
+            checked_at: now,
+            baseline_created_at: monitor?.value?.baseline_created_at ?? now
+          },
+          updated_at: now
+        }, { onConflict: "key" }));
+      }
+      const ps = a.player_id
+        ? [find(a.player_id)]
+        : all.filter(p => p.team > 0 && b.teams.some(team => team.id === p.team))
+          .filter(p => !a.team_id || p.team === a.team_id)
+          .filter(p => p.status !== "a" || Boolean(String(p.news ?? "").trim()));
+      return {
+        players: ps.map(p => ({
+          player_id: p.id, name: p.web_name, team: b.teams.find(t => t.id === p.team)?.name,
+          status: p.status, chance_of_playing_next_round: p.chance_of_playing_next_round, news: p.news
+        })),
+        recent_changes: recentChanges.slice(0, 100),
+        monitor_checked_at: now,
+        caveat: "Live player news and availability are read from the official FPL feed on each request. FPL fields may lag press conferences; verify late team news."
+      };
     }
     case "get_set_piece_takers": {
       const ps=all.filter(p=>(!a.team_id||p.team===a.team_id)&&(p.penalties_order||p.corners_and_indirect_freekicks_order||p.direct_freekicks_order));
