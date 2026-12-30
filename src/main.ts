@@ -3205,38 +3205,55 @@ ${pageMarkup.performance}
           const element=document.getElementById(id);
           if(!element)return;
           const next=String(value).padStart(2,"0");
-          const previous=element.dataset.countdownDigits ?? String(value+1).padStart(2,"0");
-          const output=document.createDocumentFragment();
-          const tracks:HTMLElement[]=[];
-          for(let index=0;index<next.length;index+=1){
-            const from=Number(previous[index] ?? next[index]);
-            const to=Number(next[index]);
-            const wrapper=document.createElement("span");
-            wrapper.className="odometer-digit";
-            wrapper.setAttribute("aria-hidden","true");
-            if(from===to){wrapper.textContent=next[index];}
-            else{
-              const track=document.createElement("span");
-              track.className="odometer-track";
-              const sequence=[from];
-              let digit=from;
-              while(digit!==to && sequence.length<11){digit=(digit+9)%10;sequence.push(digit);}
-              for(const number of sequence){
+          const current=element.dataset.countdownDigits;
+          const makeWheel=(digit:string)=>{
+            const wheel=document.createElement("span");
+            wheel.className="planner-odometer-wheel";
+            wheel.setAttribute("aria-hidden","true");
+            const track=document.createElement("span");
+            track.className="planner-odometer-track";
+            for(let cycle=0;cycle<10;cycle+=1){
+              for(let number=9;number>=0;number-=1){
                 const cell=document.createElement("span");
                 cell.textContent=String(number);
                 track.append(cell);
               }
-              wrapper.append(track);
-              tracks.push(track);
             }
-            output.append(wrapper);
+            const position=20+(9-Number(digit));
+            track.style.transform="translate3d(0,-"+position+"em,0)";
+            wheel.dataset.position=String(position);
+            wheel.dataset.digit=digit;
+            wheel.append(track);
+            return wheel;
+          };
+          const wheels=Array.from(element.querySelectorAll<HTMLElement>(".planner-odometer-wheel"));
+          if(!current||current.length!==next.length||wheels.length!==next.length){
+            element.replaceChildren(...Array.from(next,digit=>makeWheel(digit)));
+            element.dataset.countdownDigits=next;
+            element.setAttribute("aria-label",next);
+            return;
           }
-          element.replaceChildren(output);
+          for(let index=0;index<next.length;index+=1){
+            const wheel=wheels[index];
+            const track=wheel.querySelector<HTMLElement>(".planner-odometer-track");
+            const from=Number(wheel.dataset.digit);
+            const to=Number(next[index]);
+            if(!track||from===to)continue;
+            const steps=(from-to+10)%10;
+            let position=Number(wheel.dataset.position??"20")+steps;
+            if(position>80){
+              position=20+(9-to);
+              track.style.transition="none";
+              track.style.transform="translate3d(0,-"+position+"em,0)";
+              void track.offsetHeight;
+              track.style.transition="";
+            }
+            wheel.dataset.position=String(position);
+            wheel.dataset.digit=String(to);
+            track.style.transform="translate3d(0,-"+position+"em,0)";
+          }
           element.dataset.countdownDigits=next;
           element.setAttribute("aria-label",next);
-          requestAnimationFrame(()=>{
-            for(const track of tracks)track.style.transform="translateY(-"+(track.children.length-1)+"em)";
-          });
         };
         updateCountdownOdometer("topbar-gw-hours",Math.floor(seconds/3600));
         updateCountdownOdometer("topbar-gw-minutes",Math.floor((seconds%3600)/60));
