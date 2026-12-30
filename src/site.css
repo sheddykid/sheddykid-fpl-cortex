@@ -2345,3 +2345,15 @@ td:first-child {
 .news-item-original[hidden]{display:none}
 .news-change-reported{border-left:3px solid #8fc9ff}
 .news-change-commentary{border-left:3px solid var(--line)}
+
+
+/* Planner deadline countdown sits at the far-right edge of its deadline card. */
+.planner-deadline-right{display:flex;align-items:center;justify-content:flex-end;gap:10px;min-width:0;margin-left:auto}
+.planner-deadline-countdown{display:flex;align-items:center;justify-content:flex-end;gap:5px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.planner-deadline-countdown[hidden]{display:none}
+.planner-countdown-unit{display:inline-flex;align-items:center;gap:2px;color:var(--muted);font-size:11px;font-weight:700}
+.planner-countdown-unit strong{display:inline-flex;align-items:center;justify-content:center;min-width:2ch;height:28px;padding:0 4px;overflow:hidden;border:1px solid var(--line);border-radius:6px;background:var(--surface);color:var(--strong);font-size:14px;line-height:1}
+.planner-countdown-unit .odometer-digit{height:1em;line-height:1em;overflow:hidden}
+.planner-countdown-unit .odometer-track{display:flex;flex-direction:column;transition:transform .45s cubic-bezier(.2,.75,.25,1)}
+.planner-countdown-unit .odometer-track>span{height:1em;line-height:1em}
+@media(max-width:560px){.planner-deadline{gap:8px}.planner-deadline-right{gap:5px}.planner-deadline-countdown{gap:2px}.planner-countdown-unit{font-size:9px}.planner-countdown-unit strong{height:25px;min-width:2ch;padding:0 2px;font-size:12px}.planner-deadline-icon{font-size:18px}}
