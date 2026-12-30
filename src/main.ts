@@ -2518,52 +2518,102 @@ ${pageMarkup.performance}
 
   const renderInjuryChangeSummary = (report: z.infer<typeof injuryReportSchema>) => {
     const container = document.getElementById("news-inbox-change-summary");
+    const tableBody = document.getElementById("news-inbox-body");
     if (!container) return 0;
     container.replaceChildren();
+    if (tableBody instanceof HTMLTableSectionElement) tableBody.replaceChildren();
+
     const squadIds = new Set((currentTeam?.latest_snapshot?.squad ?? []).flatMap(slot => slot.player ? [slot.player.fpl_player_id] : []));
     const watchIds = new Set(readWatchlist().map(entry => entry.player_id));
     const filter = document.getElementById("news-inbox-filter");
     const mode = filter instanceof HTMLSelectElement ? filter.value : "all";
     const players = new Map(report.players.filter(player => player.player_id).map(player => [player.player_id as number, player]));
-    const meaningful = (report.recent_changes ?? []).filter(change => {
-      const text = (change.summary ?? "").trim().toLowerCase();
-      if (!text || /^(fpl\s+)?news\s+updated\.?$/.test(text)) return false;
-      const isOwned = squadIds.has(change.player_id);
-      const isTracked = watchIds.has(change.player_id);
-      if (mode === "owned" && !isOwned) return false;
-      if (mode === "watchlist" && !isTracked) return false;
-      if (mode === "urgent" && !(isOwned || isTracked) || mode === "urgent" && change.severity !== "urgent") return false;
-      if (mode === "all" && !isOwned && !isTracked) return false;
-      return true;
-    });
-    if (!meaningful.length) {
+    const belongs = (id: number) => {
+      const owned = squadIds.has(id);
+      const tracked = watchIds.has(id);
+      if (mode === "owned") return owned;
+      if (mode === "watchlist") return tracked;
+      if (mode === "urgent" || mode === "all") return owned || tracked;
+      return false;
+    };
+
+    type InboxItem = {
+      player_id: number; name: string; team: string; severity: string;
+      summary: string; changed_at: string; status: string; chance: number | null;
+    };
+    const byPlayer = new Map<number, InboxItem>();
+    for (const player of report.players) {
+      const id = Number(player.player_id);
+      if (!Number.isInteger(id) || !belongs(id)) continue;
+      const news = String(player.news ?? "").trim();
+      const chance = player.chance_of_playing_next_round ?? null;
+      const status = String(player.status ?? "a");
+      const severity = status === "i" || status === "u" || chance === 0
+        ? "urgent"
+        : status === "d" || (chance !== null && chance < 75) ? "warning" : "update";
+      const summary = news || (status !== "a"
+        ? "FPL availability status: " + status
+        : chance !== null ? "Chance of playing next game: " + chance + "%" : "Current FPL player update.");
+      byPlayer.set(id, {
+        player_id: id, name: player.name, team: player.team ?? "Club unavailable",
+        severity, summary, changed_at: report.monitor_checked_at ?? new Date().toISOString(),
+        status, chance
+      });
+    }
+
+    for (const change of report.recent_changes ?? []) {
+      const id = Number(change.player_id);
+      if (!Number.isInteger(id) || !belongs(id)) continue;
+      const summary = String(change.summary ?? "").trim();
+      if (!summary || /^(fpl\\s+)?news\\s+updated\\.?$/i.test(summary)) continue;
+      const player = players.get(id);
+      byPlayer.set(id, {
+        player_id: id, name: change.name, team: change.team || player?.team || "Club unavailable",
+        severity: change.severity || "update", summary,
+        changed_at: change.changed_at || report.monitor_checked_at || new Date().toISOString(),
+        status: player?.status ?? "Unknown",
+        chance: player?.chance_of_playing_next_round ?? null
+      });
+    }
+
+    const items = [...byPlayer.values()]
+      .filter(item => mode !== "urgent" || item.severity === "urgent")
+      .sort((left, right) => {
+        const priority = (value: string) => value === "urgent" ? 0 : value === "warning" ? 1 : value === "improved" ? 2 : 3;
+        return priority(left.severity) - priority(right.severity)
+          || right.changed_at.localeCompare(left.changed_at);
+      });
+
+    if (!items.length) {
       const empty = document.createElement("p");
       empty.className = "news-change-empty";
-      empty.textContent = "No detailed player news changes match this filter.";
+      empty.textContent = mode === "watchlist" && watchIds.size === 0
+        ? "Your watchlist is empty. Pin players to see their latest news here."
+        : "No current FPL news or availability updates match this filter.";
       container.append(empty);
-      return 0;
     }
-    for (const change of meaningful) {
-      const player = players.get(change.player_id);
+
+    for (const item of items) {
       const card = document.createElement("button");
       card.type = "button";
-      card.className = "news-change-card news-change-" + change.severity;
-      card.setAttribute("aria-label", "Open update for " + change.name);
+      card.className = "news-change-card news-change-" + item.severity;
+      card.setAttribute("aria-label", "Open update for " + item.name);
       const top = document.createElement("span");
       top.className = "news-change-card-top";
       const name = document.createElement("strong");
-      name.textContent = change.name;
+      name.textContent = item.name;
       const tag = document.createElement("span");
       tag.className = "news-change-severity";
-      tag.textContent = change.severity === "improved" ? "Improved" : change.severity === "urgent" ? "Urgent" : change.severity === "warning" ? "Monitor" : "Update";
+      tag.textContent = item.severity === "improved" ? "Improved"
+        : item.severity === "urgent" ? "Urgent"
+        : item.severity === "warning" ? "Monitor" : "Current news";
       top.append(name, tag);
       const summary = document.createElement("span");
       summary.className = "news-change-card-summary";
-      summary.textContent = change.summary;
+      summary.textContent = item.summary;
       const meta = document.createElement("span");
       meta.className = "news-change-card-meta";
-      const chance = player?.chance_of_playing_next_round;
-      meta.textContent = (change.team || player?.team || "Club unavailable") + (chance == null ? "" : " · " + chance + "% chance");
+      meta.textContent = item.team + (item.chance == null ? "" : " · " + item.chance + "% chance");
       card.append(top, summary, meta);
       card.addEventListener("click", () => {
         let dialog = document.getElementById("news-player-dialog") as HTMLDialogElement | null;
@@ -2571,7 +2621,7 @@ ${pageMarkup.performance}
           dialog = document.createElement("dialog");
           dialog.id = "news-player-dialog";
           dialog.className = "news-player-dialog";
-          dialog.innerHTML = '<div class="news-player-dialog-inner"><button type="button" class="news-player-dialog-close" aria-label="Close">×</button><p class="eyebrow">PLAYER UPDATE</p><h2 class="news-player-dialog-name"></h2><p class="news-player-dialog-club"></p><div class="news-player-dialog-detail"></div><p class="news-player-dialog-source">Based on the latest FPL availability and news feed.</p></div>';
+          dialog.innerHTML = '<div class="news-player-dialog-inner"><button type="button" class="news-player-dialog-close" aria-label="Close">×</button><p class="eyebrow">PLAYER UPDATE</p><h2 class="news-player-dialog-name"></h2><p class="news-player-dialog-club"></p><div class="news-player-dialog-detail"></div><p class="news-player-dialog-source">Based on the latest official FPL availability and news feed.</p></div>';
           dialog.addEventListener("click", event => { if (event.target === dialog) dialog?.close(); });
           dialog.querySelector(".news-player-dialog-close")?.addEventListener("click", () => dialog?.close());
           document.body.append(dialog);
@@ -2579,25 +2629,46 @@ ${pageMarkup.performance}
         const nameNode = dialog.querySelector(".news-player-dialog-name");
         const clubNode = dialog.querySelector(".news-player-dialog-club");
         const detailNode = dialog.querySelector(".news-player-dialog-detail");
-        if (nameNode) nameNode.textContent = change.name;
-        if (clubNode) clubNode.textContent = change.team || player?.team || "Club unavailable";
+        if (nameNode) nameNode.textContent = item.name;
+        if (clubNode) clubNode.textContent = item.team;
         if (detailNode) {
           detailNode.replaceChildren();
           const news = document.createElement("p");
-          news.textContent = player?.news && !/^(fpl\s+)?news\s+updated\.?$/i.test(player.news.trim()) ? player.news : change.summary;
+          news.textContent = players.get(item.player_id)?.news?.trim() || item.summary;
           detailNode.append(news);
           const status = document.createElement("p");
-          status.textContent = "FPL status: " + (player?.status ?? "Unknown");
+          status.textContent = "FPL status: " + item.status;
           detailNode.append(status);
           const availability = document.createElement("p");
-          availability.textContent = "Chance of playing next game: " + (player?.chance_of_playing_next_round == null ? "Unknown" : player.chance_of_playing_next_round + "%");
+          availability.textContent = "Chance of playing next game: " + (item.chance == null ? "Unknown" : item.chance + "%");
           detailNode.append(availability);
+          const updated = document.createElement("p");
+          updated.textContent = "Checked: " + formatDate(item.changed_at);
+          detailNode.append(updated);
         }
         if (!dialog.open) dialog.showModal();
       });
       container.append(card);
     }
-    return meaningful.length;
+
+    if (tableBody instanceof HTMLTableSectionElement) {
+      for (const item of items) {
+        const row = document.createElement("tr");
+        appendPlayerCell(row, item.name, item.player_id);
+        const group = squadIds.has(item.player_id) && watchIds.has(item.player_id)
+          ? "Squad + watchlist" : squadIds.has(item.player_id) ? "Your squad" : "Watchlist";
+        appendCell(row, group);
+        appendCell(row, item.severity === "urgent" ? "Urgent" : item.severity === "warning" ? "Monitor" : item.severity === "improved" ? "Improved" : "Update");
+        appendCell(row, item.team);
+        appendCell(row, item.status);
+        appendCell(row, item.chance == null ? "Unknown" : item.chance + "%");
+        appendCell(row, item.summary);
+        appendCell(row, item.changed_at ? formatDate(item.changed_at) : "—");
+        tableBody.append(row);
+      }
+      if (!items.length) appendEmptyRow(tableBody, "No current FPL news or availability updates match this filter.", 8);
+    }
+    return items.length;
   };
 
   const renderNewsInbox = (report: z.infer<typeof injuryReportSchema>) => {
