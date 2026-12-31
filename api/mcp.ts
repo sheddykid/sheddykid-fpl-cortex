@@ -1108,6 +1108,7 @@ async function execute(name:string,a:any,userId?:string) {
         expected_goal_involvements_per_start: player.starts > 0
           ? num(player.expected_goal_involvements) / player.starts
           : 0,
+        influence_per_90: player.minutes > 0 ? num(player.influence) * 90 / player.minutes : 0,
         fixture_ease: fixtureEase(player.team),
         ...formSignalsFor(player, event),
         set_piece_involvement: setPieceInvolvement(player),
@@ -1134,6 +1135,7 @@ async function execute(name:string,a:any,userId?:string) {
           points_per_game: num(player.points_per_game),
           form: num(player.form),
           expected_goal_involvements_per_start: player.starts > 0 ? num(player.expected_goal_involvements) / player.starts : 0,
+          influence_per_90: player.minutes > 0 ? num(player.influence) * 90 / player.minutes : 0,
           fixture_ease: gameweekFixtureEase(player.team),
           ...formSignalsFor(player, gameweek.id),
           set_piece_involvement: setPieceInvolvement(player),
