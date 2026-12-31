@@ -2310,7 +2310,7 @@ ${pageMarkup.performance}
             return directory.data.players.filter(player=>player.position_id===positionId&&!ownedIds.has(player.player_id)&&player.availability_probability>=0.5).slice(0,4).map(player=>({
               player:{id:player.player_id,name:player.name,team:player.team,price_m:player.price_m},
               outgoing:outgoing?{name:outgoing.web_name}:null,source:"Same-position Cortex shortlist",score_gain:null,urgency:"monitor",
-              reason:"Ranked from current FPL season output and availability. Open the profile to compare against any player in your squad at this position."
+              reason:`Ranked from season output and availability. Own club form: ${plan.team_form.find(team=>team.team===player.team)?.form??"unavailable"}. Opponent defence: ${(()=>{const fixture=plan.all_target_fixtures.find(item=>item.home_team===player.team||item.away_team===player.team);const opponent=fixture?(fixture.home_team===player.team?fixture.away_team:fixture.home_team):null;return opponent?opponent+" "+(plan.team_form.find(team=>team.team===opponent)?.form??"form unavailable"):"no fixture";})()}.`
             }));
           });
         }
@@ -2614,7 +2614,8 @@ ${pageMarkup.performance}
       const item = document.createElement("li");
       const fixture = candidate.target_gameweek_fixtures[0];
       item.textContent = `${index + 1}. ${candidate.player.name} · ${candidate.recommendation_score.toFixed(1)}`
-        + (fixture ? ` · ${fixture.opponent} (${fixture.home ? "H" : "A"})` : "");
+        + (fixture ? ` · ${fixture.opponent} (${fixture.home ? "H" : "A"})` : "")
+        + (candidate.team_form_context ? ` · ${candidate.team_form_context}` : "");
       list.append(item);
     }
   };
