@@ -3,11 +3,11 @@ export type FplGameweek = {
   finished: boolean;
 };
 
-function isFplNotFound(error: unknown): boolean {
+function isPicksUnavailable(error: unknown): boolean {
   return error instanceof Error
     && error.name === "FplApiError"
     && "status" in error
-    && error.status === 404;
+    && (error.status === 404 || error.status === 403);
 }
 
 export async function loadPicksWithFallback<T>(
@@ -24,7 +24,7 @@ export async function loadPicksWithFallback<T>(
     const targetIsUnfinished = gameweeks.some(event =>
       event.id === targetGameweek && !event.finished
     );
-    if (!isFplNotFound(error) || !targetIsUnfinished) {
+    if (!isPicksUnavailable(error) || !targetIsUnfinished) {
       throw error;
     }
 
