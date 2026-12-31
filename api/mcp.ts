@@ -455,9 +455,23 @@ async function getRecommendationPerformance(userId: string, teamId: number) {
     const xiPoints = sumIfComplete(starting);
     const benchPoints = sumIfComplete(bench);
     const fullyEvaluated = finished && xiPoints !== null && benchPoints !== null && captainPoints !== null;
-    return { gameweek: Number(run.gameweek), generated_at: run.generated_at, deadline_time: run.inputs?.deadline_time ?? null, formation: run.inputs?.formation ?? "—", recommended_chip: recommendedChip, recommended_chip_reason: run.inputs?.recommended_chip_reason ?? "", actual_chip: actualChip, chip_match: chipMatch, starting_xi_points: xiPoints === null ? null : xiPoints + Number(captain?.actual_points ?? 0), bench_points: benchPoints, captain_name: captain?.name ?? null, captain_points: captainPoints, official_team_points: resultMap.get(Number(run.gameweek))?.points ?? null, finished, evaluated: fullyEvaluated, status: fullyEvaluated ? "Evaluated" : finished ? "Awaiting player statistics" : "Pending", starting_xi: starting, bench };
+    const selectionHitRate = fullyEvaluated && starting.length
+      ? starting.filter(player => player.actual_points !== null && Number(player.actual_points) >= 4).length / starting.length * 100
+      : null;
+    const captainHit = fullyEvaluated && captain ? Number(captain.actual_points ?? 0) >= 3 : null;
+    return { gameweek: Number(run.gameweek), generated_at: run.generated_at, deadline_time: run.inputs?.deadline_time ?? null, formation: run.inputs?.formation ?? "—", recommended_chip: recommendedChip, recommended_chip_reason: run.inputs?.recommended_chip_reason ?? "", actual_chip: actualChip, chip_match: chipMatch, starting_xi_points: xiPoints === null ? null : xiPoints + Number(captain?.actual_points ?? 0), bench_points: benchPoints, captain_name: captain?.name ?? null, captain_points: captainPoints, official_team_points: resultMap.get(Number(run.gameweek))?.points ?? null, selection_hit_rate: selectionHitRate, captain_hit: captainHit, finished, evaluated: fullyEvaluated, status: fullyEvaluated ? "Evaluated" : finished ? "Awaiting player statistics" : "Pending", starting_xi: starting, bench };
   });
-  return { team_id: teamId, snapshots, tracked_gameweeks: snapshots.length };
+  const evaluatedSnapshots = snapshots.filter((snapshot: any) => snapshot.evaluated);
+  const accuracy = {
+    evaluated_gameweeks: evaluatedSnapshots.length,
+    starting_player_hit_rate: evaluatedSnapshots.length
+      ? evaluatedSnapshots.reduce((sum: number, snapshot: any) => sum + Number(snapshot.selection_hit_rate ?? 0), 0) / evaluatedSnapshots.length
+      : null,
+    captain_hit_rate: evaluatedSnapshots.length
+      ? evaluatedSnapshots.filter((snapshot: any) => snapshot.captain_hit === true).length / evaluatedSnapshots.length * 100
+      : null
+  };
+  return { team_id: teamId, snapshots, tracked_gameweeks: snapshots.length, accuracy };
 }
 
 async function getTransferDecisionHistory(userId: string, teamId: number, limit = 50) {
@@ -1187,6 +1201,20 @@ async function execute(name:string,a:any,userId?:string) {
         + (player.direct_freekicks_order === 1 ? 0.25
           : player.direct_freekicks_order ? 0.1 : 0)
       );
+      const completedTeamFixtures = new Map<number, number>();
+      for (const fixture of fixtureRows.filter((item: any) => Boolean(item.finished))) {
+        completedTeamFixtures.set(fixture.team_h, (completedTeamFixtures.get(fixture.team_h) ?? 0) + 1);
+        completedTeamFixtures.set(fixture.team_a, (completedTeamFixtures.get(fixture.team_a) ?? 0) + 1);
+      }
+      // Historical start consistency is a rotation-risk proxy, not a predicted lineup.
+      const rotationSecurityFor = (player: Player) => {
+        const teamMatches = completedTeamFixtures.get(player.team) ?? 0;
+        if (!teamMatches || !player.starts) return 0;
+        const startRate = Math.min(1, player.starts / teamMatches);
+        const minutesPerStart = player.minutes / Math.max(1, player.starts);
+        const startLength = Math.min(1, minutesPerStart / 80);
+        return Math.round((startRate * 70 + startLength * 30) * 10) / 10;
+      };
       const scores = scoreGameweekPlayers(all.map(player => ({
         id: player.id,
         points_per_game: num(player.points_per_game),
@@ -1199,7 +1227,8 @@ async function execute(name:string,a:any,userId?:string) {
         ...formSignalsFor(player, event),
         set_piece_involvement: setPieceInvolvement(player),
         availability: availabilityProbability(player),
-        minutes: player.minutes
+        minutes: player.minutes,
+        rotation_security: rotationSecurityFor(player)
       })));
       const scoreFor = (player: Player) => scores.get(player.id)?.score ?? 0;
       const scoreComponentsFor = (player: Player) => scores.get(player.id)?.components ?? null;
@@ -1226,7 +1255,8 @@ async function execute(name:string,a:any,userId?:string) {
           ...formSignalsFor(player, gameweek.id),
           set_piece_involvement: setPieceInvolvement(player),
           availability: availabilityProbability(player),
-          minutes: player.minutes
+          minutes: player.minutes,
+          rotation_security: rotationSecurityFor(player)
         })));
         return { weight: horizonWeights[index] ?? 0.35, scores: map };
       });
@@ -1247,7 +1277,9 @@ async function execute(name:string,a:any,userId?:string) {
         team_form_context: formContextText(player, event),
         set_piece_involvement: setPieceInvolvement(player),
         yellow_cards: player.yellow_cards,
-        red_cards: player.red_cards
+        red_cards: player.red_cards,
+        rotation_security: rotationSecurityFor(player),
+        rotation_risk: rotationSecurityFor(player) < 45 ? "High" : rotationSecurityFor(player) < 70 ? "Moderate" : "Low"
       });
       const selection = chooseStartingXI(players, scoreFor);
       if (!selection) throw new Error("The linked squad cannot form a legal FPL starting XI.");
@@ -1328,9 +1360,10 @@ async function execute(name:string,a:any,userId?:string) {
               && respectsClubLimit(player, outgoing)
               && player.now_cost <= budgetTenths
               && num(player.selected_by_percent) <= 10
-              && player.minutes >= 180
+              && player.minutes >= 360
+              && rotationSecurityFor(player) >= 40
               && availabilityProbability(player) > 0
-              && scoreFor(player) > scoreFor(outgoing))
+              && scoreFor(player) >= scoreFor(outgoing) + 2)
             .sort((left, right) => scoreFor(right) - scoreFor(left)
               || num(left.selected_by_percent) - num(right.selected_by_percent))[0];
           if (!target) return [];
@@ -1342,9 +1375,9 @@ async function execute(name:string,a:any,userId?:string) {
             price_m: target.now_cost / 10,
             score_gain: scoreGain,
             target_fixtures: fixturesForTeam(target.team, event),
-            reason: `${target.web_name} is at ${num(target.selected_by_percent).toFixed(1)}% ownership, has ${Math.round(availabilityProbability(target) * 100)}% availability and ranks ${scoreGain.toFixed(1)} points above ${outgoing.web_name} in this planner's relative score.`
+            reason: `${target.web_name} is at ${num(target.selected_by_percent).toFixed(1)}% ownership, has ${Math.round(availabilityProbability(target) * 100)}% availability and ranks ${scoreGain.toFixed(1)} points above ${outgoing.web_name}. Historical start security is ${rotationSecurityFor(target).toFixed(0)}/100 (${rotationSecurityFor(target) < 55 ? "rotation risk" : "more consistent starts"}); low ownership alone is not treated as a reason to buy.`
           }];
-        }).sort((left: any, right: any) => right.score_gain - left.score_gain)
+        }) .sort((left: any, right: any) => (right.score_gain * (1 + Math.max(0, 10 - right.ownership_pct) / 50)) - (left.score_gain * (1 + Math.max(0, 10 - left.ownership_pct) / 50)))
           .filter((recommendation: any, index: number, recommendations: any[]) =>
             recommendations.findIndex(candidate => candidate.incoming.player.id === recommendation.incoming.player.id) === index
           ).slice(0, 8)
@@ -1522,7 +1555,7 @@ async function execute(name:string,a:any,userId?:string) {
         bank_m: Number.isFinite(plannerBankTenths) ? plannerBankTenths / 10 : null,
         community_evidence: communityEvidence,
         formation: selection.formation,
-        score_method: "Relative 0-100 index: season output 30%, player form 18%, attacking involvement 18%, fixture difficulty 14%, own-club form 8%, opponent defensive form 8%, set pieces 4%; availability and minutes reliability multiply the score. It is not a points forecast.",
+        score_method: "Relative 0-100 index: season output 23%, player form 20%, attacking involvement 15%, fixture difficulty 11%, own-club form 7%, opponent defensive form 8%, influence per 90 7%, set pieces 3% and historical start security 6%; availability and minutes reliability also adjust the score. Rotation security is a historical proxy, not a predicted lineup or points forecast.",
         score_weights: gameweekScoreWeights,
         captain: {
           player: describe(captainCandidates[0]),
