@@ -132,6 +132,8 @@ const plannedPlayerSchema = z.object({
     minutes_reliability: z.number()
   }).passthrough().nullable(),
   availability_probability: z.number(),
+  rotation_security: z.number().optional(),
+  rotation_risk: z.enum(["High", "Moderate", "Low"]).optional(),
   target_gameweek_fixtures: z.array(z.object({
     gameweek: z.number().int(),
     opponent: z.string(),
