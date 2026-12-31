@@ -469,6 +469,7 @@ function startApp(root: HTMLDivElement) {
   let transferLabChip = "none";
   let autoSyncTimer: number | null = null;
   let autoSyncInFlight = false;
+  let startupSyncManagerId: number | null = null;
   let dataRefreshTimer: number | null = null;
   let dataRefreshInFlight = false;
   let teamRequestVersion = 0;
@@ -1583,14 +1584,13 @@ ${pageMarkup.performance}
         try {
           const pending = z.object({ email: z.string().email(), managerId: z.number().int().positive() }).parse(JSON.parse(pendingRaw));
           if (pending.email === session.user.email.toLowerCase()) {
-            if (!payload.data.managers.some(manager => manager.fpl_manager_id === pending.managerId)) {
-              await fetchApi("/api/managers", {
-                method: "POST",
-                body: JSON.stringify({ manager_id: pending.managerId })
-              });
-              payload = managersResponseSchema.safeParse(await fetchApi("/api/managers"));
-              if (!payload.success) throw new Error("The manager API returned an unexpected response after linking your team.");
-            }
+            await fetchApi("/api/managers", {
+              method: "POST",
+              body: JSON.stringify({ manager_id: pending.managerId, sync: true })
+            });
+            startupSyncManagerId = pending.managerId;
+            payload = managersResponseSchema.safeParse(await fetchApi("/api/managers"));
+            if (!payload.success) throw new Error("The manager API returned an unexpected response after linking your team.");
             localStorage.removeItem("fpl-cortex-pending-team");
           }
         } catch (error) {
@@ -1598,10 +1598,6 @@ ${pageMarkup.performance}
           throw new Error(`Your account is ready, but automatic team linking failed: ${message}`);
         }
       }
-      // Do not run a full historical FPL sync during dashboard startup.
-      // Existing linked teams already have their snapshots; syncing here can
-      // hold the entire dashboard in "Loading team…" while the FPL API responds.
-      // New team links are synced by the explicit team-link flow.
       managers = payload.data.managers;
       const onboarding = document.getElementById("overview-onboarding");
       if (onboarding) onboarding.hidden = managers.length > 0;
@@ -1638,6 +1634,10 @@ ${pageMarkup.performance}
       select.value = String(selectedManagerId);
       await loadSelectedManager();
       void loadFplTrend();
+      if (selectedManagerId !== null && startupSyncManagerId !== selectedManagerId) {
+        startupSyncManagerId = selectedManagerId;
+        void syncManagerInBackground(selectedManagerId);
+      }
       return true;
     } catch (error) {
       setNotice("manager-notice", error instanceof Error ? error.message : "Unable to load linked teams.", "error");
@@ -1727,6 +1727,23 @@ ${pageMarkup.performance}
       if (requestVersion !== teamRequestVersion) return;
       setText("team-title", "Team data unavailable");
       setNotice("team-notice", error instanceof Error ? error.message : "Unable to load this team.", "error");
+    }
+  };
+
+  const syncManagerInBackground = async (managerId: number) => {
+    setNotice("team-notice", "Refreshing your FPL team and history in the background…");
+    try {
+      await fetchApi("/api/managers", {
+        method: "POST",
+        body: JSON.stringify({ manager_id: managerId, sync: true })
+      });
+      if (selectedManagerId === managerId) {
+        await loadSelectedManager();
+        void loadFplTrend();
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "FPL sync failed.";
+      setNotice("team-notice", `Showing saved team data. Background sync failed: ${message}`, "error");
     }
   };
 
