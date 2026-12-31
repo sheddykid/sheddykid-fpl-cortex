@@ -165,11 +165,8 @@ const definitions: Array<{name:string; title:string; description:string}> = [
 export const config = { maxDuration: 60 };
 
 async function getMyTeam(userId: string, fplManagerId?: number) {
-  const bootstrap = await base();
-  const currentGameweek = bootstrap.events.find(event => event.is_current)?.id
-    ?? bootstrap.events.find(event => event.is_next)?.id
-    ?? bootstrap.events.find(event => !event.finished)?.id
-    ?? null;
+  // Load the account-owned records first. The dashboard must not depend on the
+  // live FPL API (which can be slow, rate-limited or blocked) to show saved data.
   const db = getDb();
   const managers = await checked<any[]>(
     db.from("managers").select("id,fpl_manager_id,display_name,created_at")
@@ -177,13 +174,6 @@ async function getMyTeam(userId: string, fplManagerId?: number) {
       .order("created_at", { ascending: true })
   );
   const manager = selectLinkedManager(managers, fplManagerId);
-  let liveEntry: any = null;
-  try {
-    liveEntry = await get<any>(`entry/${manager.fpl_manager_id}/`);
-  } catch {
-    // The stored snapshot remains available if FPL's public entry endpoint is temporarily unavailable.
-  }
-
   const managerSeason = await checked<any>(
     db.from("manager_seasons").select("id,season_id,last_synced_at")
       .eq("manager_id", manager.id).order("last_synced_at", { ascending: false }).limit(1).maybeSingle()
@@ -245,13 +235,16 @@ async function getMyTeam(userId: string, fplManagerId?: number) {
     }
   }
 
-  let freeTransfers = 1;
-  for (const result of transferHistory.filter(row => row.gameweek < (currentGameweek ?? Number.MAX_SAFE_INTEGER))) {
-    freeTransfers = Math.min(5, Math.max(0, freeTransfers - Number(result.transfers_made ?? 0)) + 1);
-  }
-  const currentGameweekTransfers = transferHistory.find(row => row.gameweek === currentGameweek);
-  if (currentGameweekTransfers) {
-    freeTransfers = Math.max(0, freeTransfers - Number(currentGameweekTransfers.transfers_made ?? 0));
+  const currentGameweek = snapshot?.gameweek ?? results[0]?.gameweek ?? null;
+  let freeTransfers = Number.isInteger(snapshot?.free_transfers) ? snapshot.free_transfers : 1;
+  if (!Number.isInteger(snapshot?.free_transfers)) {
+    for (const result of transferHistory.filter(row => row.gameweek < (currentGameweek ?? Number.MAX_SAFE_INTEGER))) {
+      freeTransfers = Math.min(5, Math.max(0, freeTransfers - Number(result.transfers_made ?? 0)) + 1);
+    }
+    const currentGameweekTransfers = transferHistory.find(row => row.gameweek === currentGameweek);
+    if (currentGameweekTransfers) {
+      freeTransfers = Math.max(0, freeTransfers - Number(currentGameweekTransfers.transfers_made ?? 0));
+    }
   }
 
   return {
@@ -260,11 +253,11 @@ async function getMyTeam(userId: string, fplManagerId?: number) {
     current_gameweek: currentGameweek,
     live: {
       gameweek: currentGameweek,
-      points: typeof liveEntry?.summary_event_points === "number" ? liveEntry.summary_event_points : null,
-      overall_points: typeof liveEntry?.summary_overall_points === "number" ? liveEntry.summary_overall_points : null,
-      overall_rank: typeof liveEntry?.summary_overall_rank === "number" ? liveEntry.summary_overall_rank : null,
-      gameweek_rank: typeof liveEntry?.summary_event_rank === "number" ? liveEntry.summary_event_rank : null,
-      bank_m: typeof liveEntry?.last_deadline_bank === "number" ? liveEntry.last_deadline_bank / 10 : null,
+      points: results[0]?.points ?? null,
+      overall_points: null,
+      overall_rank: results[0]?.overall_rank ?? null,
+      gameweek_rank: results[0]?.gameweek_rank ?? null,
+      bank_m: snapshot?.bank_tenths == null ? null : snapshot.bank_tenths / 10,
       free_transfers: freeTransfers
     },
     last_synced_at: managerSeason.last_synced_at,
