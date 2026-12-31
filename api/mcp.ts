@@ -239,6 +239,7 @@ async function getMyTeam(userId: string, fplManagerId?: number) {
   // The saved database snapshot remains the fallback if FPL is slow or unavailable.
   let liveEntry: any = null;
   let liveHistory: any[] | null = null;
+  let liveChips: any[] = [];
   let liveFetchTimeout: ReturnType<typeof setTimeout> | undefined;
   try {
     const liveData = await Promise.race([
@@ -253,6 +254,7 @@ async function getMyTeam(userId: string, fplManagerId?: number) {
     if (liveData) {
       liveEntry = liveData[0];
       liveHistory = Array.isArray(liveData[1]?.current) ? liveData[1].current : null;
+      liveChips = Array.isArray(liveData[1]?.chips) ? liveData[1].chips : [];
     }
   } catch {
     // Keep the last successful sync data rather than failing the whole team view.
@@ -261,16 +263,34 @@ async function getMyTeam(userId: string, fplManagerId?: number) {
   }
 
   const currentGameweek = liveEntry?.current_event ?? snapshot?.gameweek ?? results[0]?.gameweek ?? null;
-  let freeTransfers = Number.isInteger(snapshot?.free_transfers) ? snapshot.free_transfers : 1;
-  if (!Number.isInteger(snapshot?.free_transfers)) {
-    for (const result of transferHistory.filter(row => row.gameweek < (currentGameweek ?? Number.MAX_SAFE_INTEGER))) {
-      freeTransfers = Math.min(5, Math.max(0, freeTransfers - Number(result.transfers_made ?? 0)) + 1);
+  // Rebuild the bank from the official season history. Wildcard/Free Hit weeks
+  // preserve previously banked transfers, but consume that week's new free transfer.
+  const historyRows = (liveHistory ?? transferHistory).slice().sort(
+    (left: any, right: any) => Number(left.event ?? left.gameweek) - Number(right.event ?? right.gameweek)
+  );
+  const startedEvent = Number(liveEntry?.started_event ?? 1);
+  let freeTransfers = currentGameweek !== null && currentGameweek <= startedEvent ? 0 : 1;
+  const chipByGameweek = new Map<number, string>(
+    liveChips.map(chip => [Number(chip.event), String(chip.name ?? "").toLowerCase().replaceAll("_", "").replaceAll(" ", "")])
+  );
+  const transferCountFor = (row: any) => Number(row.event_transfers ?? row.transfers_made ?? 0);
+  const chipPreservesBank = (gameweek: number) => {
+    const chip = chipByGameweek.get(gameweek);
+    return chip === "wildcard" || chip === "freehit";
+  };
+  const firstBankedGameweek = Math.max(1, startedEvent + 1);
+  if (currentGameweek !== null && currentGameweek >= firstBankedGameweek) {
+    for (let gameweek = firstBankedGameweek; gameweek < currentGameweek; gameweek += 1) {
+      const row = historyRows.find((item: any) => Number(item.event ?? item.gameweek) === gameweek);
+      if (chipPreservesBank(gameweek)) continue;
+      freeTransfers = Math.min(5, Math.max(0, freeTransfers - transferCountFor(row ?? {})) + 1);
     }
-    const currentGameweekTransfers = transferHistory.find(row => row.gameweek === currentGameweek);
-    if (currentGameweekTransfers) {
-      freeTransfers = Math.max(0, freeTransfers - Number(currentGameweekTransfers.transfers_made ?? 0));
+    if (!chipPreservesBank(currentGameweek)) {
+      const currentRow = historyRows.find((item: any) => Number(item.event ?? item.gameweek) === currentGameweek);
+      freeTransfers = Math.max(0, freeTransfers - transferCountFor(currentRow ?? {}));
     }
   }
+  freeTransfers = Math.min(5, Math.max(0, freeTransfers));
 
   return {
     manager,
@@ -909,6 +929,42 @@ async function execute(name:string,a:any,userId?:string) {
       const latestOverallRank = managerData.live?.overall_rank ?? entry.summary_overall_rank ?? null;
       const latestOverallPoints = managerData.live?.overall_points ?? entry.summary_overall_points ?? null;
       const targetFixtures = fixtureRows.filter(fixture => fixture.event === event);
+      const teamForm = b.teams.map(team => {
+        const recent = fixtureRows
+          .filter(fixture => Boolean(fixture.finished)
+            && (fixture.team_h === team.id || fixture.team_a === team.id))
+          .sort((left, right) => String(left.kickoff_time ?? "").localeCompare(String(right.kickoff_time ?? "")))
+          .slice(-5);
+        const matches = recent.map(fixture => {
+          const home = fixture.team_h === team.id;
+          const goalsFor = Number(home ? fixture.team_h_score : fixture.team_a_score);
+          const goalsAgainst = Number(home ? fixture.team_a_score : fixture.team_h_score);
+          const result = goalsFor > goalsAgainst ? "W" : goalsFor < goalsAgainst ? "L" : "D";
+          const opponentId = home ? fixture.team_a : fixture.team_h;
+          return {
+            gameweek: Number(fixture.event ?? 0),
+            opponent: b.teams.find(candidate => candidate.id === opponentId)?.name ?? "Unknown",
+            home,
+            result,
+            goals_for: goalsFor,
+            goals_against: goalsAgainst
+          };
+        });
+        const wins = matches.filter(match => match.result === "W").length;
+        const draws = matches.filter(match => match.result === "D").length;
+        const losses = matches.filter(match => match.result === "L").length;
+        return {
+          team: team.name, team_id: team.id, played: matches.length,
+          form: matches.map(match => match.result).join(""),
+          wins, draws, losses,
+          goals_for: matches.reduce((sum, match) => sum + match.goals_for, 0),
+          goals_against: matches.reduce((sum, match) => sum + match.goals_against, 0),
+          points: wins * 3 + draws,
+          matches
+        };
+      }).sort((left, right) => right.points - left.points
+        || (right.goals_for - right.goals_against) - (left.goals_for - left.goals_against)
+        || right.goals_for - left.goals_for);
       const fixturesForTeam = (teamId: number, throughGameweek = event + 2) => fixtureRows
         .filter(fixture => fixture.event !== null
           && fixture.event >= event
@@ -1012,6 +1068,10 @@ async function execute(name:string,a:any,userId?:string) {
         scoreFor(right) - scoreFor(left) || num(right.form) - num(left.form)
       ).slice(0, 5);
       const selectedIds = new Set(players.map(player => player.id));
+      const squadTeamCounts = new Map<number, number>();
+      for (const player of players) squadTeamCounts.set(player.team, (squadTeamCounts.get(player.team) ?? 0) + 1);
+      const respectsClubLimit = (incoming: Player, outgoing?: Player) =>
+        (squadTeamCounts.get(incoming.team) ?? 0) - (outgoing?.team === incoming.team ? 1 : 0) < 3;
       const bankTenths = Number(result.entry_history?.bank);
       const liveBankTenths = Number(entry.last_deadline_bank);
       const plannerBankTenths = Number.isFinite(liveBankTenths) ? liveBankTenths : bankTenths;
@@ -1036,7 +1096,8 @@ async function execute(name:string,a:any,userId?:string) {
             || (outgoing.chance_of_playing_next_round !== null && outgoing.chance_of_playing_next_round < 75);
           const target = all
             .filter(player => !selectedIds.has(player.id) && player.element_type === outgoing.element_type
-              && player.now_cost <= budgetTenths && availabilityProbability(player) > 0)
+              && player.now_cost <= budgetTenths && availabilityProbability(player) > 0
+              && respectsClubLimit(player, outgoing))
             .map(player => ({ player, score: horizonScoreFor(player) }))
             .sort((left, right) => right.score - left.score)[0];
           if (!target) return [];
@@ -1077,6 +1138,7 @@ async function execute(name:string,a:any,userId?:string) {
           const target = all
             .filter(player => !selectedIds.has(player.id)
               && player.element_type === outgoing.element_type
+              && respectsClubLimit(player, outgoing)
               && player.now_cost <= budgetTenths
               && num(player.selected_by_percent) <= 10
               && player.minutes >= 180
@@ -1282,6 +1344,8 @@ async function execute(name:string,a:any,userId?:string) {
           finished: fixture.finished
         })),
         fixtures: squadFixtures,
+        team_form: teamForm,
+        team_form_updated_at: new Date().toISOString(),
         form: players.map(describe).sort((left, right) =>
           num(right.player.form) - num(left.player.form)
         ),
@@ -1312,6 +1376,8 @@ async function execute(name:string,a:any,userId?:string) {
     case "optimise_squad": {
       const { event, squadGameweek, result, players } = await managerSquad();
       const selected = new Set(players.map(player => player.id));
+      const clubCounts = new Map<number, number>();
+      for (const player of players) clubCounts.set(player.team, (clubCounts.get(player.team) ?? 0) + 1);
       const reportedBank = result.entry_history?.bank;
       const bankTenths = a.bank_m === undefined ? Number(reportedBank) : Math.round(a.bank_m * 10);
       if ((a.bank_m === undefined && (reportedBank === null || reportedBank === undefined))
@@ -1329,6 +1395,7 @@ async function execute(name:string,a:any,userId?:string) {
         const target = all
           .filter(player => !selected.has(player.id)
             && player.element_type === outgoing.element_type
+            && (clubCounts.get(player.team) ?? 0) - (outgoing.team === player.team ? 1 : 0) < 3
             && player.now_cost <= budget)
           .sort((left, right) => selectionScore(right) - selectionScore(left))[0];
         if (!target) return [];
