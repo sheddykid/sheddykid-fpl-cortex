@@ -942,13 +942,38 @@ async function execute(name:string,a:any,userId?:string) {
       if (!userId) throw new Error("Sign in and link this FPL team before requesting a gameweek plan.");
       if (!a.team_id) throw new Error("team_id is required.");
       const managerData = await getMyTeam(userId, a.team_id);
-      const freeTransfers = managerData.live?.free_transfers ?? null;
       const { event, squadGameweek, result, players } = await managerSquad();
       const [entry, history, fixtureRows] = await Promise.all([
         get<any>(`entry/${a.team_id}/`),
         get<any>(`entry/${a.team_id}/history/`),
         fixtures()
       ]);
+      // The planner targets the next deadline, so calculate transfers available
+      // at the START of that target Gameweek, before any transfers in it.
+      const transferHistoryRows = Array.isArray(history.current) ? history.current : [];
+      const startedEvent = Number(entry.started_event ?? 1);
+      const chipByGameweek = new Map<number, string>(
+        (history.chips ?? []).map((chip: any) => [
+          Number(chip.event),
+          String(chip.name ?? "").toLowerCase().replaceAll("_", "").replaceAll(" ", "")
+        ])
+      );
+      const chipPreservesBank = (gameweek: number) =>
+        ["wildcard", "freehit"].includes(chipByGameweek.get(gameweek) ?? "");
+      let freeTransfers: number | null = transferHistoryRows.length
+        ? (event <= startedEvent ? 0 : 1)
+        : (event === managerData.current_gameweek ? managerData.live?.free_transfers ?? null : null);
+      if (freeTransfers !== null && event > startedEvent) {
+        for (let gameweek = startedEvent + 1; gameweek < event; gameweek += 1) {
+          // Wildcard/Free Hit consume that Gameweek's new FT but retain the
+          // bank carried into it; the following Gameweek starts from that balance.
+          if (chipPreservesBank(gameweek)) continue;
+          const row = transferHistoryRows.find((item: any) => Number(item.event) === gameweek);
+          const used = Number(row?.event_transfers ?? 0);
+          freeTransfers = Math.min(5, Math.max(0, freeTransfers - used) + 1);
+        }
+      }
+      if (freeTransfers !== null) freeTransfers = Math.max(0, Math.min(5, freeTransfers));
       const latestOverallRank = managerData.live?.overall_rank ?? entry.summary_overall_rank ?? null;
       const latestOverallPoints = managerData.live?.overall_points ?? entry.summary_overall_points ?? null;
       const targetFixtures = fixtureRows.filter(fixture => fixture.event === event);
@@ -988,6 +1013,42 @@ async function execute(name:string,a:any,userId?:string) {
       }).sort((left, right) => right.points - left.points
         || (right.goals_for - right.goals_against) - (left.goals_for - left.goals_against)
         || right.goals_for - left.goals_for);
+      const percentileRank = (value: number, population: number[]) => {
+        if (population.length < 2) return 50;
+        const below = population.filter(candidate => candidate < value).length;
+        const equal = population.filter(candidate => candidate === value).length;
+        return ((below + (equal - 1) / 2) / (population.length - 1)) * 100;
+      };
+      const teamFormRows = teamForm.map(team => ({
+        team_id: team.team_id,
+        points_per_game: team.played ? team.points / team.played : 0,
+        goal_difference_per_game: team.played
+          ? (team.goals_for - team.goals_against) / team.played : 0,
+        goals_against_per_game: team.played ? team.goals_against / team.played : 0
+      }));
+      const pointsPopulation = teamFormRows.map(team => team.points_per_game);
+      const goalDifferencePopulation = teamFormRows.map(team => team.goal_difference_per_game);
+      const goalsAgainstPopulation = teamFormRows.map(team => team.goals_against_per_game);
+      const teamFormScore = new Map(teamFormRows.map(team => [team.team_id,
+        team.played
+          ? percentileRank(team.points_per_game, pointsPopulation) * 0.65
+            + percentileRank(team.goal_difference_per_game, goalDifferencePopulation) * 0.35
+          : 50
+      ]));
+      const opponentDefenceScore = new Map(teamFormRows.map(team => [team.team_id,
+        team.played ? percentileRank(team.goals_against_per_game, goalsAgainstPopulation) : 50
+      ]));
+      const formSignalsFor = (player: Player, gameweek: number) => {
+        const opponents = fixtureRows.filter(fixture => fixture.event === gameweek
+          && (fixture.team_h === player.team || fixture.team_a === player.team))
+          .map(fixture => fixture.team_h === player.team ? fixture.team_a : fixture.team_h);
+        return {
+          team_form: teamFormScore.get(player.team) ?? 50,
+          opponent_defence_form: opponents.length
+            ? opponents.reduce((sum, opponentId) => sum + (opponentDefenceScore.get(opponentId) ?? 50), 0) / opponents.length
+            : 50
+        };
+      };
       const fixturesForTeam = (teamId: number, throughGameweek = event + 2) => fixtureRows
         .filter(fixture => fixture.event !== null
           && fixture.event >= event
@@ -1036,6 +1097,7 @@ async function execute(name:string,a:any,userId?:string) {
           ? num(player.expected_goal_involvements) / player.starts
           : 0,
         fixture_ease: fixtureEase(player.team),
+        ...formSignalsFor(player, event),
         set_piece_involvement: setPieceInvolvement(player),
         availability: availabilityProbability(player),
         minutes: player.minutes
@@ -1061,6 +1123,7 @@ async function execute(name:string,a:any,userId?:string) {
           form: num(player.form),
           expected_goal_involvements_per_start: player.starts > 0 ? num(player.expected_goal_involvements) / player.starts : 0,
           fixture_ease: gameweekFixtureEase(player.team),
+          ...formSignalsFor(player, gameweek.id),
           set_piece_involvement: setPieceInvolvement(player),
           availability: availabilityProbability(player),
           minutes: player.minutes
@@ -1333,7 +1396,7 @@ async function execute(name:string,a:any,userId?:string) {
         bank_m: Number.isFinite(plannerBankTenths) ? plannerBankTenths / 10 : null,
         community_evidence: communityEvidence,
         formation: selection.formation,
-        score_method: "Relative 0-100 index: season output 35%, recent form 20%, attacking involvement 20%, target-gameweek fixture ease 15%, set-piece involvement 10%; availability and minutes reliability multiply the score. It is not a points forecast.",
+        score_method: "Relative 0-100 index: season output 30%, player form 18%, attacking involvement 18%, fixture difficulty 14%, own-club form 8%, opponent defensive form 8%, set pieces 4%; availability and minutes reliability multiply the score. It is not a points forecast.",
         score_weights: gameweekScoreWeights,
         captain: {
           player: describe(captainCandidates[0]),
