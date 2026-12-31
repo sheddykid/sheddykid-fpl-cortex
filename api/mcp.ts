@@ -239,13 +239,16 @@ async function getMyTeam(userId: string, fplManagerId?: number) {
   // The saved database snapshot remains the fallback if FPL is slow or unavailable.
   let liveEntry: any = null;
   let liveHistory: any[] | null = null;
+  let liveFetchTimeout: ReturnType<typeof setTimeout> | undefined;
   try {
     const liveData = await Promise.race([
       Promise.all([
         get<any>(`entry/${manager.fpl_manager_id}/`),
         get<any>(`entry/${manager.fpl_manager_id}/history/`)
       ]),
-      new Promise<null>(resolve => setTimeout(() => resolve(null), 6500))
+      new Promise<null>(resolve => {
+        liveFetchTimeout = setTimeout(() => resolve(null), 6500);
+      })
     ]);
     if (liveData) {
       liveEntry = liveData[0];
@@ -253,6 +256,8 @@ async function getMyTeam(userId: string, fplManagerId?: number) {
     }
   } catch {
     // Keep the last successful sync data rather than failing the whole team view.
+  } finally {
+    if (liveFetchTimeout) clearTimeout(liveFetchTimeout);
   }
 
   const currentGameweek = liveEntry?.current_event ?? snapshot?.gameweek ?? results[0]?.gameweek ?? null;
