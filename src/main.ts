@@ -477,6 +477,7 @@ function startApp(root: HTMLDivElement) {
     chance: number | null; added_at: string; checked_at?: string;
     alerts: Array<{ message: string; created_at: string }>;
   };
+  let watchlistFormContext = new Map<number, { club: string; opponent: string }>();
   const watchlistKey = () => `fpl-cortex-watchlist:${session?.user.id ?? "signed-out"}:${selectedManagerId ?? "none"}`;
   const readWatchlist = (): WatchlistEntry[] => {
     try {
@@ -2232,6 +2233,9 @@ ${pageMarkup.performance}
       appendCell(row, entry.position);
       appendCell(row, `£${entry.price_m.toFixed(1)}m`);
       appendCell(row, entry.form.toFixed(1));
+      const formContext = watchlistFormContext.get(entry.player_id);
+      appendCell(row, formContext?.club ?? "—");
+      appendCell(row, formContext?.opponent ?? "—");
       appendCell(row, entry.status === "a" ? "Available" : entry.status.toUpperCase());
       appendCell(row, entry.chance === null ? "Unknown" : `${entry.chance}%`);
       const action = document.createElement("td");
@@ -2247,7 +2251,7 @@ ${pageMarkup.performance}
       row.append(action);
       body.append(row);
     }
-    if (!entries.length) appendEmptyRow(body, "Your watchlist is empty. Add players from All Players.", 8);
+    if (!entries.length) appendEmptyRow(body, "Your watchlist is empty. Add players from All Players.", 10);
     setText("watchlist-count", `${entries.length} / 15 players`);
   };
 
@@ -2281,6 +2285,19 @@ ${pageMarkup.performance}
     const recommendationsTask = (async () => {
       try {
         const plan = await getGameweekPlan();
+        watchlistFormContext = new Map(entries.map(entry => {
+          const own = plan.team_form.find(team => team.team === entry.team);
+          const fixture = plan.all_target_fixtures.find(item => item.home_team === entry.team || item.away_team === entry.team);
+          const opponentName = fixture
+            ? fixture.home_team === entry.team ? fixture.away_team : fixture.home_team
+            : null;
+          const opponent = opponentName ? plan.team_form.find(team => team.team === opponentName) : null;
+          return [entry.player_id, {
+            club: own ? `${own.form || "—"} · ${own.wins}-${own.draws}-${own.losses}` : "—",
+            opponent: opponent ? `${opponentName} · ${opponent.form || "—"} · ${opponent.goals_against} GA` : opponentName ?? "No fixture"
+          }];
+        }));
+        renderWatchlist(entries);
         let recommendations = (plan as any).recommended_watchlist ?? [];
         if (!recommendations.length) {
           const squad = currentTeam?.latest_snapshot?.squad ?? [];
