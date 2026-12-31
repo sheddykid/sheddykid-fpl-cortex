@@ -1332,6 +1332,7 @@ async function execute(name:string,a:any,userId?:string) {
           { tool: "get_tactical_roles", reason: "Expected goal involvements per start are used as an attacking-role signal." },
           { tool: "get_fixture_analysis", reason: "The target game's official difficulty and home/away fixture data affect the score." },
           { tool: "get_fixture_runs", reason: "The next three gameweeks' squad-team fixtures are shown for planning context." },
+          { tool: "get_team_analysis", reason: "Each player's club form over the last five completed matches and the upcoming opponent's defensive form contribute to recommendation scores." },
           { tool: "get_disciplinary_risk", reason: "Card totals are surfaced beside availability/news risks." },
           { tool: "get_price_predictions", reason: "Current transfer pressure is shown for incoming transfer options; it is not treated as a certain price prediction." },
           { tool: "calculate_selling_price", reason: "FPL selling prices and bank determine transfer affordability." },
@@ -1349,7 +1350,6 @@ async function execute(name:string,a:any,userId?:string) {
         not_applicable: [
           { tool: "list_players", reason: "The planner reads the complete official player pool directly; pagination and filters are reserved for the player-directory interface." },
           { tool: "get_opponent_history", reason: "Historical head-to-head results are descriptive and are not used to predict this gameweek." },
-          { tool: "get_team_analysis", reason: "Club-wide season totals are not needed to select this manager's players." },
           { tool: "evaluate_transfer_hit", reason: "The FPL picks response does not provide free-transfer availability here; the plan does not recommend taking a hit." }
         ],
         unavailable: [] as Array<{ tool: string; reason: string }>
