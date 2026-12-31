@@ -857,7 +857,7 @@ function startApp(root: HTMLDivElement) {
         return;
       }
       const managerId = authMode === "signup" ? Number(rawManagerId) : null;
-      if (authMode === "signup" && (!Number.isSafeInteger(managerId) || managerId! <= 0 || !/^\\d+$/.test(String(rawManagerId ?? "")))) {
+      if (authMode === "signup" && (!Number.isSafeInteger(managerId) || managerId! <= 0 || !/^\d+$/.test(String(rawManagerId ?? "")))) {
         setNotice("auth-notice", "Enter a valid public FPL Team ID.", "error");
         return;
       }
