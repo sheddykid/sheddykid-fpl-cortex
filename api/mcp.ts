@@ -446,9 +446,12 @@ async function getRecommendationPerformance(userId: string, teamId: number) {
     const finished = Boolean(event?.finished);
     const actualChip = chipMap.get(Number(run.gameweek)) ?? null;
     const recommendedChip = String(run.inputs?.recommended_chip ?? "—");
-    const chipKey = normaliseChip(recommendedChip);
-    const actualChipKey = normaliseChip(actualChip);
-    const chipMatch = ["triplecaptain", "benchboost", "freehit", "wildcard"].includes(chipKey) ? chipKey === actualChipKey : null;
+    const chipAliases: Record<string, string> = { triplecaptain: "3xc", benchboost: "bboost", freehit: "freehit", wildcard: "wildcard" };
+    const chipKey = chipAliases[normaliseChip(recommendedChip)] ?? normaliseChip(recommendedChip);
+    const actualChipKey = chipAliases[normaliseChip(actualChip)] ?? normaliseChip(actualChip);
+    const chipMatch = actualChip && ["3xc", "bboost", "freehit", "wildcard"].includes(chipKey)
+      ? chipKey === actualChipKey
+      : null;
     const xiPoints = sumIfComplete(starting);
     const benchPoints = sumIfComplete(bench);
     const fullyEvaluated = finished && xiPoints !== null && benchPoints !== null && captainPoints !== null;
