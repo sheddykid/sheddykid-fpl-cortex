@@ -453,7 +453,7 @@ function startApp(root: HTMLDivElement) {
     chance: number | null; added_at: string; checked_at?: string;
     alerts: Array<{ message: string; created_at: string }>;
   };
-  const watchlistKey = () => `fpl-cortex-watchlist:${selectedManagerId ?? "none"}`;
+  const watchlistKey = () => `fpl-cortex-watchlist:${session?.user.id ?? "signed-out"}:${selectedManagerId ?? "none"}`;
   const readWatchlist = (): WatchlistEntry[] => {
     try {
       const parsed = JSON.parse(localStorage.getItem(watchlistKey()) ?? "[]");
@@ -1337,6 +1337,12 @@ ${pageMarkup.performance}
         return;
       }
       selectedManagerId = managerId;
+      // A new manager selection must get a fresh plan, rank/chip context and
+      // team-derived recommendations rather than reusing the previous team's cache.
+      gameweekPlan = null;
+      gameweekPlanPromise = null;
+      latestInjuryReport = null;
+      latestSetPieceReport = null;
       fplTrendLoadedManagerId = null;
       fplTrendRequestVersion += 1;
       const trendContent = document.getElementById("fpl-trend-content");
@@ -3718,9 +3724,23 @@ ${pageMarkup.performance}
     const nextUserId = nextSession?.user.id ?? null;
     session = nextSession;
     if (previousUserId !== nextUserId) {
+      // Never carry manager-specific state or cached analysis across accounts.
       teamRequestVersion += 1;
+      pageRequestVersion += 1;
+      fplTrendRequestVersion += 1;
       managers = [];
       selectedManagerId = null;
+      currentTeam = null;
+      gameweekPlan = null;
+      gameweekPlanPromise = null;
+      latestInjuryReport = null;
+      latestSetPieceReport = null;
+      startupSyncManagerId = null;
+      fplTrendLoadedManagerId = null;
+      transferLabSquad = null;
+      transferLabCandidates = [];
+      transferLabTransfers = 0;
+      actualTransfersRows = [];
       if (session) renderDashboard();
       else renderAuth();
     }
