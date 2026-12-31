@@ -615,6 +615,9 @@ async function execute(name:string,a:any,userId?:string) {
       const requestedCompareId=Number(a.compare_to_player_id);
       const requestedId=Number.isSafeInteger(requestedCompareId)&&requestedCompareId>0?requestedCompareId:undefined;
       const {weakest,selected:incumbent}=selectSquadComparison(samePositionSquad,requestedId,score);
+      const clubLimitReached = !owned
+        && squad.players.filter((player: Player) => player.team === target.team).length
+          - (incumbent?.team === target.team ? 1 : 0) >= 3;
       const history=(summary.history ?? []); const recent=history.slice(-5); const previous=history.slice(-10,-5);
       // Count appearances that reached the official defensive-contribution threshold:
       // defenders: 10 contributions; midfielders: 12 contributions.
@@ -644,9 +647,9 @@ async function execute(name:string,a:any,userId?:string) {
       const similar=peers.filter(p=>p.id!==target.id).map(p=>({player:playerCard(p,b),similarity:similarity(p)})).sort((x,y)=>y.similarity-x.similarity).slice(0,5);
       const currentScore: number | null = incumbent ? score(incumbent) : null; const targetScore=score(target);
       const scoreDifference = currentScore === null ? null : targetScore - currentScore;
-      const verdict = owned ? "already_owned" : !incumbent ? "no_position_benchmark" : scoreDifference !== null && scoreDifference >= 0.5 ? "stronger_option" : scoreDifference !== null && scoreDifference >= 0.15 ? "marginal_upgrade" : scoreDifference !== null && scoreDifference > -0.15 ? "similar_level" : "not_an_upgrade";
+      const verdict = owned ? "already_owned" : clubLimitReached ? "club_limit_reached" : !incumbent ? "no_position_benchmark" : scoreDifference !== null && scoreDifference >= 0.5 ? "stronger_option" : scoreDifference !== null && scoreDifference >= 0.15 ? "marginal_upgrade" : scoreDifference !== null && scoreDifference > -0.15 ? "similar_level" : "not_an_upgrade";
       return { player:playerCard(target,b), rating:owned?null:Math.round(targetScore*10)/10, rating_out_of:10, already_in_squad:owned,
-        comparison:{position:pos(target.element_type),peer_pool_size:peers.length,squad_position_count:samePositionSquad.length,weakest_current_player:weakest?playerCard(weakest,b):null,weakest_current_player_score:weakest?Math.round(score(weakest)*10)/10:null,compared_player:incumbent?playerCard(incumbent,b):null,compared_player_score:currentScore===null?null:Math.round(currentScore*10)/10,selected_player_id:incumbent?.id??null,score_difference:scoreDifference===null?null:Math.round(scoreDifference*100)/100,verdict},
+        comparison:{position:pos(target.element_type),club_limit_reached:clubLimitReached,club_players_owned:squad.players.filter((player: Player)=>player.team===target.team).length,peer_pool_size:peers.length,squad_position_count:samePositionSquad.length,weakest_current_player:weakest?playerCard(weakest,b):null,weakest_current_player_score:weakest?Math.round(score(weakest)*10)/10:null,compared_player:incumbent?playerCard(incumbent,b):null,compared_player_score:currentScore===null?null:Math.round(currentScore*10)/10,selected_player_id:incumbent?.id??null,score_difference:scoreDifference===null?null:Math.round(scoreDifference*100)/100,verdict},
         metric_breakdown:metrics.map(m=>({metric:m[0],percentile:Math.round(pct(target,m[0],m[2])),weight:m[1]})),similar_players:similar,
         injury_return_signal:{returned_from_injury:returned,recent_minutes:recentMinutes,previous_five_minutes:previousMinutes,availability_probability:availabilityProbability(target)},defcon_matches:defconMatches,defcon_threshold:defconThreshold,
         gameweek:squad.event,squad_gameweek:squad.squadGameweek,methodology:"Weighted same-position percentile composite using 25 official FPL season, underlying, defensive, discipline and availability indicators. This is a relative scouting score, not a points forecast." };
@@ -893,7 +896,19 @@ async function execute(name:string,a:any,userId?:string) {
       };
     }
     case "get_differentials": {
-      return {players:all.filter(p=>(!a.position||p.element_type===positionMap[a.position])&&num(p.selected_by_percent)<=10&&p.minutes>=180).sort((x,y)=>y.total_points-x.total_points).slice(0,a.limit??15).map(p=>playerCard(p,b)),ownership_threshold_pct:10};
+      let clubCounts = new Map<number, number>();
+      if (a.team_id) {
+        const squad = await managerSquad();
+        for (const player of squad.players) clubCounts.set(player.team, (clubCounts.get(player.team) ?? 0) + 1);
+      }
+      return {
+        players: all.filter(p => (!a.position || p.element_type === positionMap[a.position])
+          && num(p.selected_by_percent) <= 10 && p.minutes >= 180
+          && (!a.team_id || (clubCounts.get(p.team) ?? 0) < 3))
+          .sort((x,y) => y.total_points-x.total_points).slice(0,a.limit??15).map(p=>playerCard(p,b)),
+        ownership_threshold_pct:10,
+        club_limit_applied: Boolean(a.team_id)
+      };
     }
     case "find_transfer_targets": {
       const source=a.player_id?find(a.player_id):null;
@@ -906,8 +921,14 @@ async function execute(name:string,a:any,userId?:string) {
       const budget = source
         ? source.now_cost + (a.bank_m ?? 0) * 10
         : Math.round(a.budget_m * 10);
+      let clubCounts = new Map<number, number>();
+      if (a.team_id) {
+        const squad = await managerSquad();
+        for (const player of squad.players) clubCounts.set(player.team, (clubCounts.get(player.team) ?? 0) + 1);
+      }
       return {
-        targets:all.filter(p=>p.element_type===positionId&&p.now_cost<=budget&&p.minutes>=90)
+        targets:all.filter(p=>p.element_type===positionId&&p.now_cost<=budget&&p.minutes>=90
+          && (!a.team_id || (clubCounts.get(p.team) ?? 0) - (source?.team === p.team ? 1 : 0) < 3))
           .sort((x,y)=>selectionScore(y)-selectionScore(x))
           .slice(0,a.limit??15)
           .map(p=>({...playerCard(p,b),availability_adjusted_score:selectionScore(p)})),
