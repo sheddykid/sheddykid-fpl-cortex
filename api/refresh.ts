@@ -349,7 +349,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       (transition.deadline_sync as any)?.processed || (transition.final_gameweek_sync as any)?.processed
     );
     const globalDue = !Number.isFinite(lastGlobalRefresh)
-      || Date.now() - lastGlobalRefresh >= 60 * 60_000
+      || Date.now() - lastGlobalRefresh >= 15 * 60_000
       || transitionNeedsFreshGlobalData;
     let global: Record<string, unknown>;
     if (globalDue) {
@@ -357,11 +357,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const refreshedAt = new Date().toISOString();
       await checked(db.from("system_state").upsert({
         key: globalStateKey,
-        value: { refreshed_at: refreshedAt, reason: transitionNeedsFreshGlobalData ? "gameweek_transition" : "hourly_refresh" },
+        value: { refreshed_at: refreshedAt, reason: transitionNeedsFreshGlobalData ? "gameweek_transition" : "quarter_hour_refresh" },
         updated_at: refreshedAt
       }, { onConflict: "key" }));
     } else {
-      global = { skipped: true, last_refreshed_at: new Date(lastGlobalRefresh).toISOString(), reason: "Global data refresh is throttled to hourly except at gameweek transitions." };
+      global = { skipped: true, last_refreshed_at: new Date(lastGlobalRefresh).toISOString(), reason: "Global FPL data refreshes at least every 15 minutes, with immediate refreshes at gameweek transitions." };
     }
     outcome = "success";
     return res.status(200).json({
