@@ -833,8 +833,8 @@ function startApp(root: HTMLDivElement) {
             <p class="eyebrow">EMAIL VERIFICATION</p>
             <h2 id="auth-verification-title">Check your inbox</h2>
             <p id="auth-verification-description" class="muted"></p>
-            <label for="auth-otp">8-digit verification code</label>
-            <input id="auth-otp" type="text" inputmode="numeric" pattern="[0-9]{8}" maxlength="8" autocomplete="one-time-code" placeholder="Enter your code" />
+            <label for="auth-otp">6-digit verification code</label>
+            <input id="auth-otp" type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" placeholder="Enter your code" />
             <button id="auth-verify-button" class="button button-primary" type="button">Verify email</button>
             <button id="auth-resend" class="text-button" type="button">Resend code</button>
             <p id="auth-modal-notice" class="notice" role="status" aria-live="polite"></p>
@@ -956,8 +956,8 @@ function startApp(root: HTMLDivElement) {
       const otpInput = document.getElementById("auth-otp") as HTMLInputElement | null;
       const verifyButton = document.getElementById("auth-verify-button") as HTMLButtonElement;
       const token = otpInput?.value.trim() ?? "";
-      if (!/^[0-9]{8}$/.test(token)) {
-        setNotice("auth-modal-notice", "Enter the 8-digit code from your email.", "error");
+      if (!/^[0-9]{6}$/.test(token)) {
+        setNotice("auth-modal-notice", "Enter the 6-digit code from your email.", "error");
         return;
       }
       verifyButton.disabled = true;
