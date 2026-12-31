@@ -1656,7 +1656,7 @@ ${pageMarkup.performance}
   };
 
   const renderPerformanceReview = () => {
-    const weeks = [...(currentTeam?.recent_gameweeks ?? [])].sort((a, b) => a.gameweek - b.gameweek);
+    const weeks = [...(currentTeam?.recent_gameweeks ?? [])].sort((a, b) => a.gameweek - b.gameweek).slice(-5);
     const body = document.getElementById("performance-body");
     if (!(body instanceof HTMLTableSectionElement)) return;
     body.replaceChildren();
@@ -1727,7 +1727,7 @@ ${pageMarkup.performance}
       body.append(row);
     }
     if (!weeks.length) appendEmptyRow(body, "No gameweek history is available yet.", 7);
-    setText("performance-sample-note", `Based on ${weeks.length} most recent gameweek records returned by FPL Cortex; this is not necessarily the full season.`);
+    setText("performance-sample-note", `Showing the latest ${weeks.length} gameweeks. Full-season history remains in FPL trend.`);
   };
 
   const freshnessLabel = (value: string | null | undefined) => {
@@ -2405,7 +2405,7 @@ ${pageMarkup.performance}
     setText("plan-free-transfers", currentTeam?.live?.free_transfers?.toString() ?? "—");
     setText("plan-formation", plan.formation);
     setText("plan-bank", plan.bank_m === null ? "—" : `£${plan.bank_m.toFixed(1)}m`);
-    setOdometer("plan-rank", plan.rank);
+    setOdometer("plan-rank", currentTeam?.live?.overall_rank ?? plan.rank);
     setText("plan-captain", plan.captain.player.player.name);
     setText("captain-score", plan.captain.player.recommendation_score.toFixed(1));
     setText("plan-vice", plan.captain.vice_captain
