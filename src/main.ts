@@ -2285,18 +2285,19 @@ ${pageMarkup.performance}
     const recommendationsTask = (async () => {
       try {
         const plan = await getGameweekPlan();
-        watchlistFormContext = new Map(entries.map(entry => {
+        watchlistFormContext = new Map<number, { club: string; opponent: string }>();
+        for (const entry of entries) {
           const own = plan.team_form.find(team => team.team === entry.team);
           const fixture = plan.all_target_fixtures.find(item => item.home_team === entry.team || item.away_team === entry.team);
           const opponentName = fixture
             ? fixture.home_team === entry.team ? fixture.away_team : fixture.home_team
             : null;
           const opponent = opponentName ? plan.team_form.find(team => team.team === opponentName) : null;
-          return [entry.player_id, {
+          watchlistFormContext.set(entry.player_id, {
             club: own ? `${own.form || "—"} · ${own.wins}-${own.draws}-${own.losses}` : "—",
             opponent: opponent ? `${opponentName} · ${opponent.form || "—"} · ${opponent.goals_against} GA` : opponentName ?? "No fixture"
-          }];
-        }));
+          });
+        }
         renderWatchlist(entries);
         let recommendations = (plan as any).recommended_watchlist ?? [];
         if (!recommendations.length) {
