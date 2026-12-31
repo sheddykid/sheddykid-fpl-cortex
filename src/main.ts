@@ -263,6 +263,31 @@ const gameweekPlanSchema = z.object({
   notes: z.array(z.string())
 }).passthrough();
 
+const recommendationPerformanceSchema = z.object({
+  team_id: z.number().int(),
+  tracked_gameweeks: z.number().int(),
+  snapshots: z.array(z.object({
+    gameweek: z.number().int(),
+    generated_at: z.string(),
+    deadline_time: z.string().nullable(),
+    formation: z.string(),
+    recommended_chip: z.string(),
+    recommended_chip_reason: z.string(),
+    actual_chip: z.string().nullable(),
+    chip_match: z.boolean().nullable(),
+    starting_xi_points: z.number().nullable(),
+    bench_points: z.number().nullable(),
+    captain_name: z.string().nullable(),
+    captain_points: z.number().nullable(),
+    official_team_points: z.number().nullable(),
+    finished: z.boolean(),
+    evaluated: z.boolean(),
+    status: z.string(),
+    starting_xi: z.array(z.object({ name: z.string(), actual_points: z.number().nullable() }).passthrough()),
+    bench: z.array(z.object({ name: z.string(), actual_points: z.number().nullable() }).passthrough())
+  }).passthrough())
+}).passthrough();
+
 const transferDecisionHistorySchema = z.object({
   runs: z.array(z.object({ id: z.string(), gameweek: z.number(), generated_at: z.string(), summary: z.string().nullable(), status: z.string(), decisions: z.array(z.object({ id: z.string(), rank_order: z.number(), action: z.string(), recommendation: z.record(z.string(), z.unknown()), rationale: z.record(z.string(), z.unknown()), confidence: z.number().nullable(), expected_points: z.number().nullable(), accepted: z.boolean().nullable(), actualised_at: z.string().nullable(), created_at: z.string() }).passthrough()) }).passthrough()),
   actual_transfers: z.array(z.object({ gameweek: z.number(), chip: z.string().nullable().optional(), transfer_time: z.string().nullable(), outgoing: playerCardSchema.nullable(), incoming: playerCardSchema.nullable(), selling_price_m: z.number().nullable(), purchase_price_m: z.number().nullable() }).passthrough())
@@ -1903,6 +1928,56 @@ ${pageMarkup.performance}
     setText("confidence-note", "Freshness describes when FPL Cortex last received each dataset. It does not guarantee that FPL has published every press-conference update or that live gameweek points are final.");
   };
 
+  const renderRecommendationPerformance = (data: z.infer<typeof recommendationPerformanceSchema>) => {
+    const body = document.getElementById("recommendation-performance-body");
+    if (!(body instanceof HTMLTableSectionElement)) return;
+    body.replaceChildren();
+    const evaluated = data.snapshots.filter(item => item.evaluated);
+    const average = (values: Array<number | null>) => {
+      const usable = values.filter((value): value is number => value !== null && Number.isFinite(value));
+      return usable.length ? (usable.reduce((sum, value) => sum + value, 0) / usable.length).toFixed(1) : "—";
+    };
+    setText("recommendation-weeks", String(data.tracked_gameweeks));
+    setText("recommendation-average-xi", average(evaluated.map(item => item.starting_xi_points)));
+    setText("recommendation-average-captain", average(evaluated.map(item => item.captain_points)));
+    const chipReviews = evaluated.filter(item => item.chip_match !== null);
+    const chipMatches = chipReviews.filter(item => item.chip_match).length;
+    setText("recommendation-chip-matches", chipReviews.length ? chipMatches + " / " + chipReviews.length : "—");
+    setText("recommendation-performance-status", data.tracked_gameweeks
+      ? evaluated.length + " of " + data.tracked_gameweeks + " gameweeks evaluated"
+      : "No pre-deadline snapshots yet");
+    const chipLabel = (value: string | null) => {
+      const names: Record<string, string> = { wildcard: "Wildcard", freehit: "Free Hit", free_hit: "Free Hit", bboost: "Bench Boost", bench_boost: "Bench Boost", "3xc": "Triple Captain", triple_captain: "Triple Captain" };
+      return value ? names[value.toLowerCase()] ?? value : "—";
+    };
+    for (const item of data.snapshots.slice().reverse()) {
+      const row = document.createElement("tr");
+      appendCell(row, "GW" + item.gameweek);
+      appendCell(row, item.formation);
+      appendCell(row, item.starting_xi_points === null ? "Pending" : item.starting_xi_points.toFixed(1));
+      appendCell(row, item.captain_points === null ? "Pending" : item.captain_points.toFixed(1) + " · " + (item.captain_name ?? ""));
+      appendCell(row, item.bench_points === null ? "Pending" : item.bench_points.toFixed(1));
+      appendCell(row, item.recommended_chip);
+      appendCell(row, chipLabel(item.actual_chip));
+      appendCell(row, item.chip_match === null ? item.status : item.chip_match ? "Matched" : "Different");
+      body.append(row);
+    }
+    if (!data.snapshots.length) appendEmptyRow(body, "No pre-deadline Planner snapshots have been recorded yet. Open the Planner before an upcoming deadline to start tracking recommendations.", 8);
+  };
+
+  const loadRecommendationPerformance = async () => {
+    if (!selectedManagerId) return;
+    const status = document.getElementById("recommendation-performance-status");
+    if (status) status.textContent = "Evaluating saved recommendations…";
+    try {
+      const parsed = recommendationPerformanceSchema.safeParse(await callMcpTool("get_recommendation_performance", { team_id: selectedManagerId }));
+      if (!parsed.success) throw new Error("Recommendation performance returned an unexpected response.");
+      renderRecommendationPerformance(parsed.data);
+    } catch (error) {
+      if (status) status.textContent = error instanceof Error ? error.message : "Recommendation performance unavailable.";
+    }
+  };
+
   const loadAutomaticManagerReview = async () => {
     const content=document.getElementById("manager-review-content");
     const status=document.getElementById("manager-review-status");
@@ -2020,6 +2095,7 @@ ${pageMarkup.performance}
           }
         }).catch(() => undefined);
         await Promise.allSettled([
+          loadRecommendationPerformance(),
           loadTransferDecisionHistory(),
           loadAutomaticManagerReview(),
           loadFplTrend()
