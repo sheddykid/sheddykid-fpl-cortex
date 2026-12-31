@@ -893,7 +893,7 @@ function startApp(root: HTMLDivElement) {
         setNotice("auth-notice", "Enter a valid email address.", "error");
         return;
       }
-      if (isSignup && (!Number.isSafeInteger(managerId) || managerId! <= 0 || !/^\\d+$/.test(String(rawManagerId ?? "")))) {
+      if (isSignup && (!Number.isSafeInteger(managerId) || managerId! <= 0 || !/^\d+$/.test(String(rawManagerId ?? "")))) {
         setNotice("auth-notice", "Enter a valid public FPL Team ID.", "error");
         return;
       }
