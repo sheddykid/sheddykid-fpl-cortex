@@ -911,7 +911,6 @@ function startApp(root: HTMLDivElement) {
           const { error } = await supabase.auth.verifyOtp({ email: pendingOtpEmail, token, type: "email" });
           if (error) throw error;
           pendingOtpEmail = null;
-          localStorage.removeItem("fpl-cortex-pending-team");
           setNotice("auth-notice", "Email verified. Signing you in…", "success");
         }
       } catch (error) {
