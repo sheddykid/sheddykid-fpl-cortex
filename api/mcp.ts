@@ -149,6 +149,7 @@ const definitions: Array<{name:string; title:string; description:string}> = [
   {name:"optimise_squad",title:"Squad optimisation",description:"Evaluate squad composition and identify improvements from a public FPL Team ID. Supply team_id."},
   {name:"get_gameweek_plan",title:"Upcoming gameweek plan",description:"Combine applicable FPL evidence into a team-specific upcoming-gameweek plan with lineup, bench, captain, transfer options, fixtures, availability, rank, chips and transparent analysis coverage. Supply linked team_id."},
   {name:"get_transfer_decision_history",title:"Transfer decision history",description:"Retrieve saved transfer recommendations, manager responses and actual FPL transfers for a linked team. Supply team_id and optional limit."},
+  {name:"get_recommendation_performance",title:"Recommendation performance",description:"Compare immutable pre-deadline FPL Cortex lineup, captain and chip recommendations with completed-gameweek player returns for a linked team. Supply team_id."},
   {name:"update_transfer_decision",title:"Update transfer decision",description:"Record whether a saved recommendation was kept, rejected, deferred or marked as made. Supply team_id, decision_id and status."},
   {name:"recommend_starting_xi",title:"Starting XI",description:"Recommend the strongest legal starting XI from a public FPL Team ID. Supply team_id and optional gameweek."},
   {name:"recommend_captain",title:"Captain recommendation",description:"Rank captain and vice-captain options using expected opportunity, form and fixtures. Supply team_id."},
@@ -375,6 +376,87 @@ async function saveTransferDecisionRun(userId: string, teamId: number, gameweek:
   return run.id;
 }
 
+async function saveGameweekRecommendationSnapshot(userId: string, teamId: number, gameweek: number, deadlineTime: string | null, lineup: Player[], bench: Player[], captain: Player, viceCaptain: Player | undefined, chipRecommendation: { name: string; reason: string }, formation: string, scoreFor: (player: Player) => number, scoreComponentsFor: (player: Player) => Record<string, number>, fixturesForTeam: (teamId: number, throughGameweek?: number) => any[], b: Bootstrap) {
+  if (!deadlineTime || new Date(deadlineTime).getTime() <= Date.now()) return null;
+  const db = getDb();
+  const manager = await checked<any>(db.from("managers").select("id").eq("owner_user_id", userId).eq("fpl_manager_id", teamId).maybeSingle());
+  if (!manager) throw new Error("The selected FPL team is not linked to this account.");
+  const managerSeason = await checked<any>(db.from("manager_seasons").select("id,season_id").eq("manager_id", manager.id).order("season_id", { ascending: false }).limit(1).maybeSingle());
+  if (!managerSeason) throw new Error("The manager season must be synced before saving planner history.");
+  const existing = await checked<any>(db.from("decision_runs").select("id").eq("manager_season_id", managerSeason.id).eq("gameweek", gameweek).eq("decision_type", "starting_xi").order("generated_at", { ascending: true }).limit(1).maybeSingle());
+  if (existing?.id) return String(existing.id);
+  const squad = [...lineup, ...bench];
+  const playerRows = await checked<any[]>(db.from("player_seasons").select("id,fpl_player_id").eq("season_id", managerSeason.season_id).in("fpl_player_id", squad.map(player => player.id)));
+  const playerSeasonIds = new Map(playerRows.map(row => [Number(row.fpl_player_id), String(row.id)]));
+  if (squad.some(player => !playerSeasonIds.has(player.id))) throw new Error("Planner snapshot could not be saved because one or more squad players are missing from synced season data.");
+  const run = await checked<any>(db.from("decision_runs").insert({
+    manager_season_id: managerSeason.id, gameweek, decision_type: "starting_xi",
+    inputs: { team_id: teamId, snapshot_version: 1, deadline_time: deadlineTime, formation, captain_player_id: captain.id, vice_captain_player_id: viceCaptain?.id ?? null, recommended_chip: chipRecommendation.name, recommended_chip_reason: chipRecommendation.reason, score_method: "Relative multi-signal recommendation score; not a points forecast.", captured_before_deadline: true },
+    summary: "FPL Cortex saved its pre-deadline GW" + gameweek + " lineup, captain and chip recommendations.", status: "generated"
+  }).select("id").single());
+  const rows = squad.map((player, index) => {
+    const inStartingXi = index < lineup.length;
+    const fixtures = fixturesForTeam(player.team, gameweek).filter(fixture => Number(fixture.gameweek) === gameweek);
+    return {
+      decision_run_id: run.id, rank_order: index + 1, action: inStartingXi ? "start" : "bench",
+      subject_player_season_id: playerSeasonIds.get(player.id),
+      recommendation: { player: playerCard(player, b), recommendation_score: scoreFor(player), score_components: scoreComponentsFor(player), availability_probability: availabilityProbability(player), target_gameweek_fixtures: fixtures, is_captain: player.id === captain.id, is_vice_captain: player.id === viceCaptain?.id, bench_order: inStartingXi ? null : index - lineup.length + 1 },
+      rationale: { recommendation_score: scoreFor(player), score_components: scoreComponentsFor(player), availability_probability: availabilityProbability(player) },
+      confidence: availabilityProbability(player), accepted: null
+    };
+  });
+  await checked(db.from("decisions").insert(rows));
+  return String(run.id);
+}
+
+async function getRecommendationPerformance(userId: string, teamId: number) {
+  const db = getDb();
+  const manager = await checked<any>(db.from("managers").select("id").eq("owner_user_id", userId).eq("fpl_manager_id", teamId).maybeSingle());
+  if (!manager) throw new Error("The selected FPL team is not linked to this account.");
+  const managerSeason = await checked<any>(db.from("manager_seasons").select("id").eq("manager_id", manager.id).order("season_id", { ascending: false }).limit(1).maybeSingle());
+  if (!managerSeason) throw new Error("No synced manager season is available.");
+  const runs = await checked<any[]>(db.from("decision_runs").select("id,gameweek,generated_at,inputs,summary,decisions(id,rank_order,action,recommendation,subject_player_season_id)").eq("manager_season_id", managerSeason.id).eq("decision_type", "starting_xi").order("gameweek", { ascending: true }).limit(38));
+  if (!runs.length) return { team_id: teamId, snapshots: [], tracked_gameweeks: 0 };
+  const playerSeasonIds = [...new Set(runs.flatMap(run => (run.decisions ?? []).map((decision: any) => decision.subject_player_season_id).filter(Boolean)))];
+  const gameweeks = [...new Set(runs.map(run => Number(run.gameweek)))];
+  const [stats, results, squadSnapshots, bootstrap] = await Promise.all([
+    playerSeasonIds.length ? checked<any[]>(db.from("player_gameweek_stats").select("player_season_id,gameweek,points,minutes").in("player_season_id", playerSeasonIds).in("gameweek", gameweeks)) : Promise.resolve([]),
+    checked<any[]>(db.from("gameweek_results").select("gameweek,points,overall_rank").eq("manager_season_id", managerSeason.id).in("gameweek", gameweeks)),
+    checked<any[]>(db.from("squad_snapshots").select("gameweek,active_chip,captured_at").eq("manager_season_id", managerSeason.id).in("gameweek", gameweeks).order("captured_at", { ascending: false })),
+    base()
+  ]);
+  const statMap = new Map(stats.map(row => [String(row.player_season_id) + ":" + Number(row.gameweek), row]));
+  const resultMap = new Map(results.map(row => [Number(row.gameweek), row]));
+  const chipMap = new Map<number, string | null>();
+  for (const row of squadSnapshots) if (!chipMap.has(Number(row.gameweek))) chipMap.set(Number(row.gameweek), row.active_chip ?? null);
+  const normaliseChip = (value: unknown) => String(value ?? "").toLowerCase().replace(/[ _-]/g, "");
+  const snapshots = runs.map(run => {
+    const decisions = (run.decisions ?? []).slice().sort((a: any, b: any) => Number(a.rank_order) - Number(b.rank_order));
+    const players = decisions.map((decision: any) => {
+      const recommendation = decision.recommendation ?? {};
+      const stat = decision.subject_player_season_id ? statMap.get(String(decision.subject_player_season_id) + ":" + Number(run.gameweek)) : null;
+      return { name: recommendation.player?.name ?? "Unknown player", player_id: recommendation.player?.id ?? null, position: recommendation.player?.position ?? "—", action: decision.action, recommendation_score: recommendation.recommendation_score ?? null, is_captain: Boolean(recommendation.is_captain), actual_points: stat ? Number(stat.points ?? 0) : null, actual_minutes: stat ? Number(stat.minutes ?? 0) : null };
+    });
+    const starting = players.filter(player => player.action === "start");
+    const bench = players.filter(player => player.action === "bench");
+    const captain = starting.find(player => player.is_captain) ?? null;
+    const sumIfComplete = (items: typeof players) => items.length && items.every(player => player.actual_points !== null) ? items.reduce((sum, player) => sum + Number(player.actual_points), 0) : null;
+    const captainPoints = !captain || captain.actual_points === null ? null : Number(captain.actual_points) * 2;
+    const event = bootstrap.events.find((item: any) => Number(item.id) === Number(run.gameweek));
+    const finished = Boolean(event?.finished);
+    const actualChip = chipMap.get(Number(run.gameweek)) ?? null;
+    const recommendedChip = String(run.inputs?.recommended_chip ?? "—");
+    const chipKey = normaliseChip(recommendedChip);
+    const actualChipKey = normaliseChip(actualChip);
+    const chipMatch = ["triplecaptain", "benchboost", "freehit", "wildcard"].includes(chipKey) ? chipKey === actualChipKey : null;
+    const xiPoints = sumIfComplete(starting);
+    const benchPoints = sumIfComplete(bench);
+    const fullyEvaluated = finished && xiPoints !== null && benchPoints !== null && captainPoints !== null;
+    return { gameweek: Number(run.gameweek), generated_at: run.generated_at, deadline_time: run.inputs?.deadline_time ?? null, formation: run.inputs?.formation ?? "—", recommended_chip: recommendedChip, recommended_chip_reason: run.inputs?.recommended_chip_reason ?? "", actual_chip: actualChip, chip_match: chipMatch, starting_xi_points: xiPoints === null ? null : xiPoints + Number(captain?.actual_points ?? 0), bench_points: benchPoints, captain_name: captain?.name ?? null, captain_points: captainPoints, official_team_points: resultMap.get(Number(run.gameweek))?.points ?? null, finished, evaluated: fullyEvaluated, status: fullyEvaluated ? "Evaluated" : finished ? "Awaiting player statistics" : "Pending", starting_xi: starting, bench };
+  });
+  return { team_id: teamId, snapshots, tracked_gameweeks: snapshots.length };
+}
+
 async function getTransferDecisionHistory(userId: string, teamId: number, limit = 50) {
   const db = getDb();
   const manager = await checked<any>(db.from("managers").select("id")
@@ -464,9 +546,10 @@ async function execute(name:string,a:any,userId?:string) {
     if (!userId) throw new Error("Authenticated account identity is unavailable.");
     return getMyTeam(userId, a.team_id);
   }
-  if (name === "get_transfer_decision_history" || name === "update_transfer_decision") {
+  if (name === "get_transfer_decision_history" || name === "update_transfer_decision" || name === "get_recommendation_performance") {
     if (!userId) throw new Error("Sign in to access transfer decision history.");
     if (!a.team_id) throw new Error("team_id is required.");
+    if (name === "get_recommendation_performance") return getRecommendationPerformance(userId, a.team_id);
     return name === "get_transfer_decision_history"
       ? getTransferDecisionHistory(userId, a.team_id, a.limit)
       : updateTransferDecision(userId, a.team_id, String(a.decision_id ?? ""), String(a.status ?? ""));
@@ -1386,6 +1469,28 @@ async function execute(name:string,a:any,userId?:string) {
       ].filter((item: any, index: number, rows: any[]) =>
         rows.findIndex((candidate: any) => candidate.player.id === item.player.id) === index
       ).slice(0, 12);
+      const usedChipKeys = new Set((history.chips ?? [])
+        .filter((chip: any) => event <= 19 ? Number(chip.event) <= 19 : Number(chip.event) >= 20)
+        .map((chip: any) => String(chip.name ?? "").toLowerCase().replace(/[ _-]/g, "")));
+      const availableChip = (chip: string) => !usedChipKeys.has(chip);
+      const fixtureCountForTeam = (teamId: number) => fixturesForTeam(teamId, event).filter(fixture => Number(fixture.gameweek) === event).length;
+      const chipOptions: Array<{ name: string; reason: string; priority: number }> = [];
+      if (availableChip("3xc") && fixtureCountForTeam(captainCandidates[0].team) > 1) chipOptions.push({ name: "Triple Captain", reason: captainCandidates[0].web_name + " has multiple fixtures in GW" + event + ".", priority: 3 });
+      const reliableBench = selection.bench.filter(player => availabilityProbability(player) >= 0.75);
+      const doubleBench = reliableBench.filter(player => fixtureCountForTeam(player.team) > 1);
+      if (availableChip("bboost") && reliableBench.length === 4 && doubleBench.length >= 3) chipOptions.push({ name: "Bench Boost", reason: "All four bench players look available and " + doubleBench.length + " have multiple fixtures.", priority: 2 });
+      const blankStarters = selection.lineup.filter(player => fixtureCountForTeam(player.team) === 0).length;
+      if (availableChip("freehit") && blankStarters >= 4) chipOptions.push({ name: "Free Hit", reason: blankStarters + " recommended starters have no fixture in GW" + event + ".", priority: 4 });
+      if (availableChip("wildcard") && injuryWatch.length >= 5) chipOptions.push({ name: "Wildcard", reason: injuryWatch.length + " players are flagged; confirm team news before committing.", priority: 1 });
+      chipOptions.sort((left, right) => right.priority - left.priority);
+      const chipRecommendation = chipOptions[0] ?? { name: "Save chips", reason: "No clear chip advantage is supported by the upcoming gameweek data." };
+      let recommendationSnapshotId: string | null = null;
+      try {
+        const targetDeadline = b.events.find(item => Number(item.id) === Number(event))?.deadline_time ?? null;
+        recommendationSnapshotId = await saveGameweekRecommendationSnapshot(userId, a.team_id, event, targetDeadline, selection.lineup, selection.bench, captainCandidates[0], captainCandidates[1], chipRecommendation, selection.formation, scoreFor, scoreComponentsFor, fixturesForTeam, b);
+      } catch (error) {
+        console.error("Unable to save pre-deadline gameweek recommendation snapshot", error);
+      }
       let decisionRunId: string | null = null;
       try {
         decisionRunId = await saveTransferDecisionRun(userId, a.team_id, event, transferSuggestions, {
@@ -1424,6 +1529,7 @@ async function execute(name:string,a:any,userId?:string) {
         starting_xi: selection.lineup.map(player => describedById.get(player.id)),
         bench: selection.bench.map(player => describedById.get(player.id)),
         decision_run_id: decisionRunId,
+        recommendation_snapshot_id: recommendationSnapshotId,
         recommended_watchlist: recommendedWatchlist,
         transfers: {
           suggestions: transferSuggestions,
