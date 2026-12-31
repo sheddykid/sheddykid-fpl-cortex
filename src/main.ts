@@ -2754,7 +2754,7 @@ ${pageMarkup.performance}
         if (fixture) appendFdrCell(row, fixture.difficulty);
         else appendCell(row, "—");
       }
-      appendCell(row, entry.recommendation_score.toFixed(1));
+      appendCell(row, entry.recommendation_score.toFixed(1) + (entry.rotation_risk && entry.rotation_risk !== "Low" ? ` · ${entry.rotation_risk} rotation` : ""));
       appendCell(row, `${Math.round(entry.availability_probability * 100)}%`);
       body.append(row);
     });
@@ -2794,7 +2794,7 @@ ${pageMarkup.performance}
     for (const recommendation of plan.differential_recommendations) {
       const row = document.createElement("tr");
       appendCell(row, `${recommendation.outgoing.player.name} (${positionCode(recommendation.outgoing.player.position)}) · ${recommendation.outgoing.player.team}`);
-      appendCell(row, `${recommendation.incoming.player.name} (${positionCode(recommendation.incoming.player.position)}) · ${recommendation.incoming.player.team}`);
+      appendCell(row, `${recommendation.incoming.player.name} (${positionCode(recommendation.incoming.player.position)}) · ${recommendation.incoming.player.team}` + (recommendation.incoming.rotation_risk && recommendation.incoming.rotation_risk !== "Low" ? ` · ${recommendation.incoming.rotation_risk} rotation` : ""));
       appendCell(row, `${recommendation.ownership_pct.toFixed(1)}%`);
       appendCell(row, `£${recommendation.price_m.toFixed(1)}m`);
       appendCell(row, `+${recommendation.score_gain.toFixed(1)}`);
