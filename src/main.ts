@@ -1472,6 +1472,23 @@ ${pageMarkup.performance}
           throw new Error(`Your account is ready, but automatic team linking failed: ${message}`);
         }
       }
+      // A manager may have been linked directly in the database (for example during
+      // account recovery). Ensure its first authenticated dashboard load performs
+      // the same initial FPL sync as the normal team-link flow.
+      if (session?.user.id && payload.data.managers.length > 0) {
+        const syncKey = `fpl-cortex-initial-sync:${session.user.id}`;
+        if (localStorage.getItem(syncKey) !== "complete") {
+          for (const manager of payload.data.managers) {
+            await fetchApi("/api/managers", {
+              method: "POST",
+              body: JSON.stringify({ manager_id: manager.fpl_manager_id, sync: true })
+            });
+          }
+          localStorage.setItem(syncKey, "complete");
+          payload = managersResponseSchema.safeParse(await fetchApi("/api/managers"));
+          if (!payload.success) throw new Error("The manager API returned an unexpected response after the initial sync.");
+        }
+      }
       managers = payload.data.managers;
       const onboarding = document.getElementById("overview-onboarding");
       if (onboarding) onboarding.hidden = managers.length > 0;
