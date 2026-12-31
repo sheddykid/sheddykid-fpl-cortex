@@ -1070,6 +1070,30 @@ function startApp(root: HTMLDivElement) {
       if (requestVersion !== fplTrendRequestVersion || managerId !== selectedManagerId) return;
       fplTrendLoadedManagerId = managerId;
       renderFplTrend(response.data);
+      // The official FPL history endpoint supplies current rank and live returns.
+      if (currentTeam && managerId === selectedManagerId) {
+        const savedWeeks = new Map(currentTeam.recent_gameweeks.map(week => [week.gameweek, week]));
+        currentTeam.recent_gameweeks = response.data.gameweeks.map(week => {
+          const saved = savedWeeks.get(week.gameweek);
+          return {
+            gameweek: week.gameweek, points: week.points,
+            points_on_bench: saved?.points_on_bench ?? null,
+            transfers_made: saved?.transfers_made ?? 0,
+            transfer_cost: saved?.transfer_cost ?? 0,
+            overall_rank: week.overallRank, gameweek_rank: saved?.gameweek_rank ?? null
+          };
+        }) as TeamData["recent_gameweeks"];
+        currentTeam.live = {
+          ...(currentTeam.live ?? { gameweek: null, points: null, overall_points: null, overall_rank: null, gameweek_rank: null, bank_m: null }),
+          gameweek: response.data.gameweeks.at(-1)?.gameweek ?? currentTeam.live?.gameweek ?? null,
+          points: response.data.gameweeks.at(-1)?.points ?? currentTeam.live?.points ?? null,
+          overall_points: response.data.totalPoints ?? currentTeam.live?.overall_points ?? null,
+          overall_rank: response.data.overallRank ?? currentTeam.live?.overall_rank ?? null
+        };
+        renderPerformanceReview();
+        setOdometer("rank-page-rank", response.data.overallRank);
+        setOdometer("rank-page-points", response.data.totalPoints);
+      }
       if (fplTrendRefreshTimer === null) {
         fplTrendRefreshTimer = window.setInterval(() => {
           if (selectedManagerId !== null) void loadFplTrend();
@@ -1834,7 +1858,24 @@ ${pageMarkup.performance}
         return;
       }
       if (page === "form") return;
-      if (page === "performance") { renderPerformanceReview(); const injuryResponse = await callMcpTool("get_injury_report"); if (requestVersion !== pageRequestVersion) return; const injuryParsed = injuryReportSchema.safeParse(injuryResponse); if (injuryParsed.success) latestInjuryReport = injuryParsed.data; if (currentTeam) renderDataConfidence(currentTeam); await loadTransferDecisionHistory(); await loadAutomaticManagerReview(); if (fplTrendLoadedManagerId !== selectedManagerId) await loadFplTrend(); return; }
+      if (page === "performance") {
+        renderPerformanceReview();
+        if (currentTeam) renderDataConfidence(currentTeam);
+        // Injury/news data is independent; do not block performance rendering on it.
+        void callMcpTool("get_injury_report").then(response => {
+          const parsed = injuryReportSchema.safeParse(response);
+          if (parsed.success && requestVersion === pageRequestVersion) {
+            latestInjuryReport = parsed.data;
+            if (currentTeam) renderDataConfidence(currentTeam);
+          }
+        }).catch(() => undefined);
+        await Promise.allSettled([
+          loadTransferDecisionHistory(),
+          loadAutomaticManagerReview(),
+          loadFplTrend()
+        ]);
+        return;
+      }
       if (page === "watchlist") { await loadWatchlist(); return; }
       if (page === "transfer-lab") {
         await loadTransferLab();
@@ -1850,6 +1891,7 @@ ${pageMarkup.performance}
         return;
       }
       if (page === "injuries" || page === "set-pieces") {
+        if (page === "injuries") renderOwnWatch();
         const toolName = page === "injuries" ? "get_injury_report" : "get_set_piece_takers";
         const response = await callMcpTool(toolName);
         if (requestVersion !== pageRequestVersion) return;
@@ -2083,75 +2125,59 @@ ${pageMarkup.performance}
   };
 
   const loadWatchlist = async () => {
-    try {
-      const plan = await getGameweekPlan();
-      let recommendations = (plan as any).recommended_watchlist ?? [];
-      if (!recommendations.length) {
-        const squad = currentTeam?.latest_snapshot?.squad ?? [];
-        const ownedIds = new Set(squad.map(slot => slot.player?.fpl_player_id).filter(Boolean));
-        const positionIds = [...new Set(squad.map(slot => slot.player?.element_type).filter(Boolean))];
-        const directory = playerDirectorySchema.safeParse(await callMcpTool("list_players", {
-          page:1,page_size:100,sort_by:"points",sort_direction:"desc",availability_filter:"all"
-        }));
-        if (directory.success) {
-          recommendations = positionIds.flatMap(positionId => {
-            const outgoing = squad.filter(slot=>slot.player?.element_type===positionId)
-              .map(slot=>slot.player).filter(Boolean)
-              .sort((a:any,b:any)=>a.total_points-b.total_points)[0];
-            return directory.data.players
-              .filter(player=>player.position_id===positionId&&!ownedIds.has(player.player_id)&&player.availability_probability>=0.5)
-              .slice(0,4)
-              .map(player=>({
-                player:{id:player.player_id,name:player.name,team:player.team,price_m:player.price_m},
-                outgoing:outgoing?{name:outgoing.web_name}:null,
-                source:"Same-position Cortex shortlist",score_gain:null,urgency:"monitor",
-                reason:"Ranked from current FPL season output and availability. Open the profile to compare against any player in your squad at this position."
-              }));
+    const entries = readWatchlist();
+    // Render saved pins immediately, before slow recommendation and refresh requests.
+    renderWatchlist(entries);
+    setPageNotice(entries.length ? "Refreshing pinned-player data…" : "Add players from All Players to start tracking them.");
+    const recommendationsTask = (async () => {
+      try {
+        const plan = await getGameweekPlan();
+        let recommendations = (plan as any).recommended_watchlist ?? [];
+        if (!recommendations.length) {
+          const squad = currentTeam?.latest_snapshot?.squad ?? [];
+          const ownedIds = new Set(squad.map(slot => slot.player?.fpl_player_id).filter(Boolean));
+          const positionIds = [...new Set(squad.map(slot => slot.player?.element_type).filter(Boolean))];
+          const directory = playerDirectorySchema.safeParse(await callMcpTool("list_players", { page:1,page_size:100,sort_by:"points",sort_direction:"desc",availability_filter:"all" }));
+          if (directory.success) recommendations = positionIds.flatMap(positionId => {
+            const outgoing = squad.filter(slot=>slot.player?.element_type===positionId).map(slot=>slot.player).filter(Boolean).sort((a:any,b:any)=>a.total_points-b.total_points)[0];
+            return directory.data.players.filter(player=>player.position_id===positionId&&!ownedIds.has(player.player_id)&&player.availability_probability>=0.5).slice(0,4).map(player=>({
+              player:{id:player.player_id,name:player.name,team:player.team,price_m:player.price_m},
+              outgoing:outgoing?{name:outgoing.web_name}:null,source:"Same-position Cortex shortlist",score_gain:null,urgency:"monitor",
+              reason:"Ranked from current FPL season output and availability. Open the profile to compare against any player in your squad at this position."
+            }));
           });
         }
+        renderRecommendedWatchlist(recommendations);
+      } catch (error) {
+        renderRecommendedWatchlist([]);
+        setPageNotice(error instanceof Error ? error.message : "Cortex recommendations are temporarily unavailable.", "error");
       }
-      renderRecommendedWatchlist(recommendations);
-    } catch (error) {
-      renderRecommendedWatchlist([]);
-      setPageNotice(error instanceof Error ? error.message : "Cortex recommendations are temporarily unavailable.", "error");
-    }
-    const entries = readWatchlist();
-    if (!entries.length) { renderWatchlist(entries); setPageNotice("Add players from All Players to start tracking them."); return; }
-    setPageNotice("Checking the latest FPL data for your watchlist…");
-    for (const entry of entries) {
-      try {
-        const response = z.object({ player: playerCardSchema }).passthrough()
-          .parse(await callMcpTool("get_player_analysis", { player_id: entry.player_id }));
-        const latest = response.player;
-        const alerts: WatchlistEntry["alerts"] = [...entry.alerts];
-        const price = latest.price_m;
-        if (Math.abs(price - entry.price_m) >= 0.05) alerts.unshift({
-          message: `price changed from £${entry.price_m.toFixed(1)}m to £${price.toFixed(1)}m`,
-          created_at: new Date().toISOString()
-        });
-        if (latest.status !== entry.status || latest.chance_of_playing_next_round !== entry.chance) alerts.unshift({
-          message: `availability changed (${entry.status} → ${latest.status}; chance ${entry.chance ?? "unknown"}% → ${latest.chance_of_playing_next_round ?? "unknown"}%)`,
-          created_at: new Date().toISOString()
-        });
-        if (Math.abs(latest.form - entry.form) >= 1) alerts.unshift({
-          message: `form moved from ${entry.form.toFixed(1)} to ${latest.form.toFixed(1)}`,
-          created_at: new Date().toISOString()
-        });
-        Object.assign(entry, {
-          name: latest.name, team: latest.team, position: latest.position, price_m: price,
-          form: latest.form, total_points: latest.total_points, status: latest.status,
-          chance: latest.chance_of_playing_next_round, checked_at: new Date().toISOString(),
-          alerts: alerts.slice(0, 5)
-        });
-      } catch {
-        entry.checked_at = entry.checked_at ?? undefined;
-      }
-    }
-    writeWatchlist(entries);
-    renderWatchlist(entries);
-    setPageNotice("Watchlist checked against the latest available FPL player data.", "success");
+    })();
+    const playerRefreshTask = (async () => {
+      if (!entries.length) return;
+      let cursor = 0;
+      const workers = Array.from({ length: Math.min(5, entries.length) }, async () => {
+        while (cursor < entries.length) {
+          const entry = entries[cursor++];
+          try {
+            const response = z.object({ player: playerCardSchema }).passthrough().parse(await callMcpTool("get_player_analysis", { player_id: entry.player_id }));
+            const latest = response.player;
+            const alerts: WatchlistEntry["alerts"] = [...entry.alerts];
+            const price = latest.price_m;
+            if (Math.abs(price - entry.price_m) >= 0.05) alerts.unshift({ message: "price changed from £" + entry.price_m.toFixed(1) + "m to £" + price.toFixed(1) + "m", created_at: new Date().toISOString() });
+            if (latest.status !== entry.status || latest.chance_of_playing_next_round !== entry.chance) alerts.unshift({ message: "availability changed (" + entry.status + " → " + latest.status + "; chance " + (entry.chance ?? "unknown") + "% → " + (latest.chance_of_playing_next_round ?? "unknown") + "%)", created_at: new Date().toISOString() });
+            if (Math.abs(latest.form - entry.form) >= 1) alerts.unshift({ message: "form moved from " + entry.form.toFixed(1) + " to " + latest.form.toFixed(1), created_at: new Date().toISOString() });
+            Object.assign(entry, { name:latest.name,team:latest.team,position:latest.position,price_m:price,form:latest.form,total_points:latest.total_points,status:latest.status,chance:latest.chance_of_playing_next_round,checked_at:new Date().toISOString(),alerts:alerts.slice(0,5) });
+          } catch { /* Keep the last saved values if one player endpoint is unavailable. */ }
+        }
+      });
+      await Promise.all(workers);
+      writeWatchlist(entries);
+      renderWatchlist(entries);
+      setPageNotice("Pinned players refreshed from the latest available FPL data.", "success");
+    })();
+    await Promise.allSettled([recommendationsTask, playerRefreshTask]);
   };
-
   const loadPlayerDetails = async (playerId: number, compareToPlayerId?: number) => {
     if (selectedManagerId === null) return;
     const modal = document.getElementById("player-modal");
@@ -2586,6 +2612,20 @@ ${pageMarkup.performance}
       const used = new Set(plan.chips.used_chips.filter(chip => firstSet ? chip.gameweek <= 19 : chip.gameweek >= 20).map(chip => chip.chip.toLowerCase().replaceAll("_","").replaceAll(" ","")));
       const chipKeys = [["wildcard","Wildcard"],["freehit","Free Hit"],["bboost","Bench Boost"],["3xc","Triple Captain"]] as const;
       const remaining = chipKeys.filter(([key]) => !used.has(key));
+      const remainingList = document.getElementById("remaining-chips");
+      if (remainingList) {
+        remainingList.replaceChildren();
+        for (const [, label] of remaining) {
+          const item = document.createElement("li");
+          item.textContent = label + " · Available";
+          remainingList.append(item);
+        }
+        if (!remaining.length) {
+          const item = document.createElement("li");
+          item.textContent = "No unused chips remain in this half of the season.";
+          remainingList.append(item);
+        }
+      }
       const doubles = plan.chips.upcoming_fixture_counts.filter(gw => gw.fixtures.some(item => item.fixture_count > 1));
       const captainCandidates = [plan.captain.player, ...plan.captain.shortlist]
         .filter((candidate,index,array)=>array.findIndex(other=>other.player.id===candidate.player.id)===index)
