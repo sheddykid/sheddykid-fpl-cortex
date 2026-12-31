@@ -800,10 +800,6 @@ function startApp(root: HTMLDivElement) {
             <h2 id="auth-title"></h2>
             <p id="auth-description" class="muted"></p>
             <form id="auth-form" class="form-stack">
-              <div id="auth-username-field" hidden>
-                <label for="auth-username">Username</label>
-                <input id="auth-username" name="username" type="text" autocomplete="username" minlength="3" maxlength="32" placeholder="Choose a username" />
-              </div>
               <div id="auth-team-field" hidden>
                 <label for="auth-manager-id">FPL Team ID</label>
                 <input id="auth-manager-id" name="manager_id" type="text" inputmode="numeric" pattern="[0-9]+" autocomplete="off" placeholder="Enter your public FPL Team ID" />
@@ -819,12 +815,6 @@ function startApp(root: HTMLDivElement) {
                 <label for="auth-confirm-password">Confirm password</label>
                 <input id="auth-confirm-password" name="confirm_password" type="password" autocomplete="new-password" minlength="8" />
               </div>
-              <section id="auth-verification-panel" hidden>
-                <p class="eyebrow">EMAIL VERIFICATION</p>
-                <label for="auth-otp">6-digit verification code</label>
-                <input id="auth-otp" name="token" type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" placeholder="Enter the code from your email" />
-                <p class="field-hint">Check your inbox and spam folder. Enter the code here to activate your account.</p>
-              </section>
               <button id="auth-submit" class="button button-primary" type="submit"></button>
               <button id="auth-resend" class="text-button" type="button" hidden>Resend verification code</button>
             </form>
@@ -836,6 +826,27 @@ function startApp(root: HTMLDivElement) {
             <p class="privacy-note">Your FPL Team ID links your public squad. FPL Cortex never asks for your official FPL password.</p>
           </div>
         </section>
+        <div id="auth-verification-modal" class="auth-modal" hidden role="dialog" aria-modal="true" aria-labelledby="auth-verification-title">
+          <div class="auth-modal-backdrop"></div>
+          <section class="auth-modal-card">
+            <button id="auth-verification-close" class="auth-modal-close" type="button" aria-label="Close">×</button>
+            <p class="eyebrow">EMAIL VERIFICATION</p>
+            <h2 id="auth-verification-title">Check your inbox</h2>
+            <p id="auth-verification-description" class="muted"></p>
+            <label for="auth-otp">6-digit verification code</label>
+            <input id="auth-otp" type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" placeholder="Enter your code" />
+            <button id="auth-verify-button" class="button button-primary" type="button">Verify email</button>
+            <button id="auth-resend" class="text-button" type="button">Resend code</button>
+            <p id="auth-modal-notice" class="notice" role="status" aria-live="polite"></p>
+          </section>
+        </div>
+        <style>
+          .auth-modal[hidden]{display:none!important}.auth-modal{position:fixed;inset:0;z-index:1000;display:grid;place-items:center;padding:20px}
+          .auth-modal-backdrop{position:absolute;inset:0;background:rgba(2,8,15,.78);backdrop-filter:blur(5px)}
+          .auth-modal-card{position:relative;width:min(100%,410px);padding:28px;border:1px solid rgba(148,163,184,.22);border-radius:18px;background:#101f2d;color:#edf4fa;box-shadow:0 24px 80px rgba(0,0,0,.45);display:flex;flex-direction:column;gap:13px}
+          .auth-modal-card h2{margin:0;font-size:1.45rem}.auth-modal-card label{font-size:.9rem;font-weight:600}.auth-modal-card input{width:100%;box-sizing:border-box;padding:13px 14px;border:1px solid #405366;border-radius:10px;background:#081522;color:#fff;font:inherit;letter-spacing:.18em;text-align:center}
+          .auth-modal-close{position:absolute;right:15px;top:12px;border:0;background:transparent;color:#cbd5e1;font-size:26px;cursor:pointer}.auth-modal-card .notice{min-height:1.2em;margin:0}
+        </style>
       </main>
     `;
 
@@ -845,15 +856,11 @@ function startApp(root: HTMLDivElement) {
       ? "Create your login, connect your FPL Team ID, then verify your email."
       : "Sign in with the email and password you registered with.");
     setText("auth-submit", isSignup ? "Create account" : "Sign in");
-    const usernameField = document.getElementById("auth-username-field");
     const teamField = document.getElementById("auth-team-field");
-    const usernameInput = document.getElementById("auth-username") as HTMLInputElement;
     const teamInput = document.getElementById("auth-manager-id") as HTMLInputElement;
     const confirmField = document.getElementById("auth-confirm-password-field");
     const confirmInput = document.getElementById("auth-confirm-password") as HTMLInputElement;
-    if (usernameField) usernameField.hidden = !isSignup;
     if (teamField) teamField.hidden = !isSignup;
-    usernameInput.required = isSignup;
     teamInput.required = isSignup;
     if (confirmField) confirmField.hidden = !isSignup;
     confirmInput.required = isSignup;
@@ -882,13 +889,8 @@ function startApp(root: HTMLDivElement) {
       const formData = new FormData(form);
       const rawManagerId = formData.get("manager_id");
       const managerId = isSignup ? Number(rawManagerId) : null;
-      const username = String(formData.get("username") ?? "").trim();
       if (!emailInput.checkValidity()) {
         setNotice("auth-notice", "Enter a valid email address.", "error");
-        return;
-      }
-      if (isSignup && (username.length < 3 || username.length > 32)) {
-        setNotice("auth-notice", "Choose a username between 3 and 32 characters.", "error");
         return;
       }
       if (isSignup && (!Number.isSafeInteger(managerId) || managerId! <= 0 || !/^\\d+$/.test(String(rawManagerId ?? "")))) {
@@ -899,16 +901,6 @@ function startApp(root: HTMLDivElement) {
       submit.disabled = true;
       try {
         if (pendingOtpEmail) {
-          const token = otpInput.value.trim();
-          if (!/^\\d{6}$/.test(token)) {
-            setNotice("auth-notice", "Enter the 6-digit code from your email.", "error");
-            return;
-          }
-          setNotice("auth-notice", "Verifying your email…");
-          const { error } = await supabase.auth.verifyOtp({ email: pendingOtpEmail, token, type: "signup" });
-          if (error) throw error;
-          pendingOtpEmail = null;
-          setNotice("auth-notice", "Email verified. Your account is ready.", "success");
           return;
         }
 
@@ -927,12 +919,10 @@ function startApp(root: HTMLDivElement) {
           const { error } = await supabase.auth.signUp({
             email,
             password,
-            options: { data: { username, fpl_manager_id: managerId } }
+            options: { data: { fpl_manager_id: managerId } }
           });
           if (error) throw error;
           pendingOtpEmail = email;
-          const verificationPanel = document.getElementById("auth-verification-panel");
-          if (verificationPanel) verificationPanel.hidden = false;
           const passwordField = document.getElementById("auth-password-field");
           const confirmPasswordField = document.getElementById("auth-confirm-password-field");
           if (passwordField) passwordField.hidden = true;
@@ -941,29 +931,53 @@ function startApp(root: HTMLDivElement) {
           passwordInput.disabled = true;
           confirmInput.required = false;
           confirmInput.disabled = true;
-          usernameInput.disabled = true;
           teamInput.disabled = true;
           emailInput.readOnly = true;
           otpInput.required = true;
+          const modal = document.getElementById("auth-verification-modal");
+          if (modal) modal.hidden = false;
+          setText("auth-verification-description", `We sent a verification code to ${email}. Enter it here to activate your account.`);
           otpInput.focus();
-          const resend = document.getElementById("auth-resend");
-          if (resend) resend.hidden = false;
-          const switcher = document.querySelector<HTMLElement>(".auth-switch");
-          if (switcher) switcher.hidden = true;
-          setText("auth-title", "Verify your email");
-          setText("auth-description", `We sent a verification code to ${email}. Enter it below to activate your account.`);
-          setText("auth-submit", "Verify email");
-          setNotice("auth-notice", "Verification code sent. Check your inbox and spam folder.", "success");
+          setNotice("auth-modal-notice", "Verification code sent. Check your inbox and spam folder.", "success");
         } else {
           setNotice("auth-notice", "Signing you in…");
           const { error } = await supabase.auth.signInWithPassword({ email, password });
           if (error) throw error;
         }
       } catch (error) {
-        setNotice("auth-notice", error instanceof Error ? error.message : "Authentication failed. Try again.", "error");
+        setNotice(pendingOtpEmail ? "auth-modal-notice" : "auth-notice", error instanceof Error ? error.message : "Authentication failed. Try again.", "error");
       } finally {
         if (submit.isConnected) submit.disabled = false;
       }
+    });
+
+    document.getElementById("auth-verify-button")?.addEventListener("click", async () => {
+      if (!pendingOtpEmail) return;
+      const otpInput = document.getElementById("auth-otp") as HTMLInputElement | null;
+      const verifyButton = document.getElementById("auth-verify-button") as HTMLButtonElement;
+      const token = otpInput?.value.trim() ?? "";
+      if (!/^\\d{6}$/.test(token)) {
+        setNotice("auth-modal-notice", "Enter the 6-digit code from your email.", "error");
+        return;
+      }
+      verifyButton.disabled = true;
+      setNotice("auth-modal-notice", "Verifying your email…");
+      try {
+        const { error } = await supabase.auth.verifyOtp({ email: pendingOtpEmail, token, type: "signup" });
+        if (error) throw error;
+        pendingOtpEmail = null;
+        const modal = document.getElementById("auth-verification-modal");
+        if (modal) modal.hidden = true;
+        setNotice("auth-notice", "Email verified. Your account is ready.", "success");
+      } catch (error) {
+        setNotice("auth-modal-notice", error instanceof Error ? error.message : "Verification failed. Try again.", "error");
+      } finally {
+        verifyButton.disabled = false;
+      }
+    });
+    document.getElementById("auth-verification-close")?.addEventListener("click", () => {
+      const modal = document.getElementById("auth-verification-modal");
+      if (modal) modal.hidden = true;
     });
 
     document.getElementById("auth-resend")?.addEventListener("click", async () => {
@@ -973,9 +987,9 @@ function startApp(root: HTMLDivElement) {
       try {
         const { error } = await supabase.auth.resend({ type: "signup", email: pendingOtpEmail });
         if (error) throw error;
-        setNotice("auth-notice", "A new verification code has been sent.", "success");
+        setNotice("auth-modal-notice", "A new verification code has been sent.", "success");
       } catch (error) {
-        setNotice("auth-notice", error instanceof Error ? error.message : "Unable to resend the verification code.", "error");
+        setNotice("auth-modal-notice", error instanceof Error ? error.message : "Unable to resend the verification code.", "error");
       } finally {
         resend.disabled = false;
       }
