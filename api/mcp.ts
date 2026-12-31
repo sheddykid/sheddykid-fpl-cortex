@@ -1049,6 +1049,17 @@ async function execute(name:string,a:any,userId?:string) {
             : 50
         };
       };
+      const formContextText = (player: Player, gameweek: number) => {
+        const own = teamForm.find(team => team.team_id === player.team);
+        const opponents = fixtureRows.filter(fixture => fixture.event === gameweek
+          && (fixture.team_h === player.team || fixture.team_a === player.team))
+          .map(fixture => fixture.team_h === player.team ? fixture.team_a : fixture.team_h);
+        const opponentText = opponents.map(opponentId => {
+          const opponent = teamForm.find(team => team.team_id === opponentId);
+          return opponent ? `${opponent.team} defence ${opponent.form || "—"} (${opponent.goals_against} conceded in last ${opponent.played})` : "opponent form unavailable";
+        }).join("; ");
+        return `Own club form: ${own?.form || "unavailable"} (${own?.wins ?? 0}-${own?.draws ?? 0}-${own?.losses ?? 0}). Opponent defensive form: ${opponentText || "no fixture"}.`;
+      };
       const fixturesForTeam = (teamId: number, throughGameweek = event + 2) => fixtureRows
         .filter(fixture => fixture.event !== null
           && fixture.event >= event
@@ -1144,6 +1155,7 @@ async function execute(name:string,a:any,userId?:string) {
           ? num(player.expected_goal_involvements) / player.starts
           : 0,
         target_gameweek_fixtures: fixturesForTeam(player.team, event),
+        team_form_context: formContextText(player, event),
         set_piece_involvement: setPieceInvolvement(player),
         yellow_cards: player.yellow_cards,
         red_cards: player.red_cards
@@ -1357,13 +1369,16 @@ async function execute(name:string,a:any,userId?:string) {
         ...transferSuggestions.map((item: any) => ({
           player: item.incoming, outgoing: item.outgoing, source: "Recommended transfer",
           score_gain: item.score_gain, urgency: item.urgency, action: item.action,
-          price_m: item.incoming.price_m, reason: `Best affordable same-position replacement for ${item.outgoing.name}; ${item.urgency.replaceAll("_", " ")}.`,
+          price_m: item.incoming.price_m,
+          reason: `Best affordable same-position replacement for ${item.outgoing.name}; ${item.urgency.replaceAll("_", " ")}. ${formContextText(all.find(player => player.id === item.incoming.id)!, event)}`,
           target_fixtures: item.target_fixtures
         })),
         ...differentialRecommendations.map((item: any) => ({
           player: item.incoming.player, outgoing: item.outgoing.player, source: "Differential watch",
           score_gain: item.score_gain, urgency: "monitor", action: "monitor",
-          price_m: item.price_m, reason: item.reason, target_fixtures: item.target_fixtures
+          price_m: item.price_m,
+          reason: `${item.reason} ${formContextText(all.find(player => player.id === item.incoming.player.id)!, event)}`,
+          target_fixtures: item.target_fixtures
         }))
       ].filter((item: any, index: number, rows: any[]) =>
         rows.findIndex((candidate: any) => candidate.player.id === item.player.id) === index
