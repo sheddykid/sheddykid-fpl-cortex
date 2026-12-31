@@ -125,6 +125,8 @@ const plannedPlayerSchema = z.object({
     recent_form: z.number(),
     attacking_involvement: z.number(),
     target_fixtures: z.number(),
+    team_form: z.number(),
+    opponent_defence_form: z.number(),
     set_piece_involvement: z.number(),
     availability: z.number(),
     minutes_reliability: z.number()
@@ -2569,6 +2571,10 @@ ${pageMarkup.performance}
       }
     }
     renderCaptainShortlist(plan);
+    const exportButton = document.getElementById("export-xi-button");
+    if (exportButton instanceof HTMLButtonElement) {
+      exportButton.onclick = () => { void exportRecommendedLineup(plan); };
+    }
     renderPlannedPlayers("starting-xi-body", plan.starting_xi, false);
     renderPlannedPlayers("bench-body", plan.bench, true);
     renderTransferRows("planner-transfer-body", plan);
@@ -2592,6 +2598,104 @@ ${pageMarkup.performance}
       item.textContent = `${index + 1}. ${candidate.player.name} · ${candidate.recommendation_score.toFixed(1)}`
         + (fixture ? ` · ${fixture.opponent} (${fixture.home ? "H" : "A"})` : "");
       list.append(item);
+    }
+  };
+
+  const exportRecommendedLineup = async (plan: GameweekPlan) => {
+    const escapeSvg = (value: unknown) => String(value ?? "")
+      .replaceAll("&", "&amp;").replaceAll("<", "&lt;")
+      .replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&apos;");
+    const captainId = plan.captain.player.player.id;
+    const viceId = plan.captain.vice_captain?.player.id ?? null;
+    const shirt = (x: number, y: number, entry: GameweekPlan["starting_xi"][number] | GameweekPlan["bench"][number], role: string) => {
+      const player = entry.player;
+      const fill = player.position === "Goalkeeper" ? "#f59e0b"
+        : player.position === "Defender" ? "#38bdf8"
+        : player.position === "Midfielder" ? "#a78bfa" : "#fb7185";
+      const isCaptain = player.id === captainId;
+      const isVice = player.id === viceId;
+      const tag = isCaptain ? "C" : isVice ? "VC" : "";
+      const tagMarkup = tag
+        ? `<rect x="25" y="-48" width="${tag === "VC" ? 42 : 30}" height="26" rx="9" fill="#f8fafc"/><text x="${tag === "VC" ? 46 : 40}" y="-30" text-anchor="middle" font-size="17" font-weight="800" fill="#0f172a">${tag}</text>`
+        : "";
+      return `<g transform="translate(${x} ${y})">
+        <path d="M-17 -25 L-8 -36 L8 -36 L17 -25 L32 -16 L23 2 L16 -3 L16 25 L-16 25 L-16 -3 L-23 2 L-32 -16 Z" fill="${fill}" stroke="#f8fafc" stroke-width="3"/>
+        <path d="M-8 -35 Q0 -23 8 -35" fill="none" stroke="#f8fafc" stroke-width="3"/>
+        <text x="0" y="5" text-anchor="middle" font-size="17" font-weight="900" fill="#0f172a">${escapeSvg(positionCode(player.position))}</text>
+        ${tagMarkup}
+        <text x="0" y="53" text-anchor="middle" font-size="19" font-weight="700" fill="#ffffff">${escapeSvg(player.name)}</text>
+        <text x="0" y="76" text-anchor="middle" font-size="14" fill="#d1fae5">${escapeSvg(player.team)} · ${escapeSvg(role)}</text>
+      </g>`;
+    };
+    const pitchRows = [
+      { position: "Forward", y: 355 },
+      { position: "Midfielder", y: 545 },
+      { position: "Defender", y: 735 },
+      { position: "Goalkeeper", y: 910 }
+    ];
+    const pitchPlayers = pitchRows.map(row => {
+      const players = plan.starting_xi.filter(item => item.player.position === row.position);
+      return players.map((entry, index) => {
+        const x = 600 + (index - (players.length - 1) / 2) * Math.min(220, 900 / Math.max(1, players.length));
+        return shirt(x, row.y, entry, row.position);
+      }).join("");
+    }).join("");
+    const benchMarkup = plan.bench.map((entry, index) =>
+      shirt(165 + index * 290, 1195, entry, index === 0 && entry.player.position === "Goalkeeper" ? "Bench GK" : `SUB ${index}`)
+    ).join("");
+    const chipLabel = plan.chips.active_chip
+      ? plan.chips.active_chip.replaceAll("_", " ").toUpperCase()
+      : "NO CHIP ACTIVE";
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="1450" viewBox="0 0 1200 1450">
+      <defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#071b17"/><stop offset="1" stop-color="#123b2c"/></linearGradient></defs>
+      <rect width="1200" height="1450" fill="url(#bg)"/>
+      <text x="600" y="62" text-anchor="middle" font-size="36" font-weight="800" fill="#ffffff">FPL CORTEX · GW ${plan.gameweek}</text>
+      <text x="600" y="108" text-anchor="middle" font-size="25" fill="#cbd5e1">${escapeSvg(currentTeam?.manager.display_name ?? plan.manager ?? "Your FPL Team")} · Formation ${escapeSvg(plan.formation)}</text>
+      <rect x="55" y="150" width="1090" height="870" rx="28" fill="#176b46" stroke="#d1fae5" stroke-width="4"/>
+      <path d="M55 585 H1145 M600 150 V1020" stroke="#d1fae5" stroke-width="3" opacity=".75"/>
+      <circle cx="600" cy="585" r="105" fill="none" stroke="#d1fae5" stroke-width="3" opacity=".75"/>
+      <rect x="350" y="150" width="500" height="130" fill="none" stroke="#d1fae5" stroke-width="3" opacity=".75"/>
+      <rect x="350" y="890" width="500" height="130" fill="none" stroke="#d1fae5" stroke-width="3" opacity=".75"/>
+      <rect x="465" y="150" width="270" height="48" fill="none" stroke="#d1fae5" stroke-width="3" opacity=".75"/>
+      <rect x="465" y="972" width="270" height="48" fill="none" stroke="#d1fae5" stroke-width="3" opacity=".75"/>
+      ${pitchPlayers}
+      <text x="65" y="1070" font-size="25" font-weight="800" fill="#ffffff">BENCH · AUTOMATIC SUBSTITUTION ORDER</text>
+      ${benchMarkup}
+      <rect x="55" y="1300" width="1090" height="95" rx="20" fill="#0b241c" stroke="#4ade80" stroke-width="2"/>
+      <text x="85" y="1340" font-size="22" font-weight="700" fill="#ffffff">CAPTAIN: ${escapeSvg(plan.captain.player.player.name)}</text>
+      <text x="85" y="1373" font-size="20" fill="#cbd5e1">VICE-CAPTAIN: ${escapeSvg(plan.captain.vice_captain?.player.name ?? "Not assigned")}</text>
+      <text x="1110" y="1358" text-anchor="end" font-size="20" font-weight="800" fill="#86efac">CHIP: ${escapeSvg(chipLabel)}</text>
+    </svg>`;
+    const svgUrl = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml;charset=utf-8" }));
+    try {
+      const image = new Image();
+      await new Promise<void>((resolve, reject) => {
+        image.onload = () => resolve();
+        image.onerror = () => reject(new Error("Could not render the lineup image."));
+        image.src = svgUrl;
+      });
+      const canvas = document.createElement("canvas");
+      canvas.width = 1200;
+      canvas.height = 1450;
+      const context = canvas.getContext("2d");
+      if (!context) throw new Error("Image export is not supported in this browser.");
+      context.drawImage(image, 0, 0);
+      const blob = await new Promise<Blob>((resolve, reject) =>
+        canvas.toBlob(value => value ? resolve(value) : reject(new Error("Could not create the PNG file.")), "image/png")
+      );
+      const downloadUrl = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = downloadUrl;
+      link.download = `fpl-cortex-gw${plan.gameweek}-lineup.png`;
+      document.body.append(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(downloadUrl);
+      setPageNotice("Your recommended XI image has been downloaded.", "success");
+    } catch (error) {
+      setPageNotice(error instanceof Error ? error.message : "Unable to export the lineup.", "error");
+    } finally {
+      URL.revokeObjectURL(svgUrl);
     }
   };
 
