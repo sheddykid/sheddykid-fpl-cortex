@@ -2572,6 +2572,7 @@ ${pageMarkup.performance}
     setText("plan-free-transfers", plan.transfers.free_transfers?.toString() ?? "—");
     setText("plan-formation", plan.formation);
     setText("plan-bank", plan.bank_m === null ? "—" : `£${plan.bank_m.toFixed(1)}m`);
+    renderRecommendedChip(plan);
     setText("plan-captain", plan.captain.player.player.name);
     setText("captain-score", plan.captain.player.recommendation_score.toFixed(1));
     setText("plan-vice", plan.captain.vice_captain
@@ -2602,6 +2603,32 @@ ${pageMarkup.performance}
     renderEvidenceCoverage(plan);
   };
 
+  const renderRecommendedChip = (plan: GameweekPlan) => {
+    const value = document.getElementById("plan-recommended-chip");
+    const note = document.getElementById("plan-recommended-chip-note");
+    if (!value || !note) return;
+    const firstSet = plan.gameweek <= 19;
+    const used = new Set(plan.chips.used_chips.filter(chip => firstSet ? chip.gameweek <= 19 : chip.gameweek >= 20).map(chip => chip.chip.toLowerCase().replaceAll("_", "").replaceAll(" ", "")));
+    const available = new Set(["wildcard", "freehit", "bboost", "3xc"].filter(key => !used.has(key)));
+    const target = plan.chips.upcoming_fixture_counts.find(item => item.gameweek === plan.gameweek);
+    const fixtureCount = (team: string) => target?.fixtures.find(item => item.team === team)?.fixture_count ?? 0;
+    const doubles = (players: GameweekPlan["starting_xi"]) => players.filter(player => fixtureCount(player.player.team) > 1);
+    let recommendation = "Save chips";
+    let rationale = "No clear chip advantage is supported by the upcoming gameweek data. Keep your chips for a stronger opportunity.";
+    const captainDouble = fixtureCount(plan.captain.player.player.team) > 1;
+    const reliableBench = plan.bench.filter(player => player.availability_probability >= 0.75);
+    const doubleBench = doubles(reliableBench);
+    const blankStarters = plan.starting_xi.filter(player => fixtureCount(player.player.team) === 0).length;
+    const options: {name:string; reason:string; priority:number}[] = [];
+    if (available.has("3xc") && captainDouble) options.push({name:"Triple Captain",reason:plan.captain.player.player.name+" has multiple fixtures in GW"+plan.gameweek+".",priority:3});
+    if (available.has("bboost") && reliableBench.length === 4 && doubleBench.length >= 3) options.push({name:"Bench Boost",reason:"All four bench players look available and "+doubleBench.length+" have multiple fixtures.",priority:2});
+    if (available.has("freehit") && blankStarters >= 4) options.push({name:"Free Hit",reason:blankStarters+" recommended starters have no fixture in GW"+plan.gameweek+".",priority:4});
+    if (available.has("wildcard") && plan.injury_watch.length >= 5) options.push({name:"Wildcard",reason:plan.injury_watch.length+" players are flagged; confirm team news before committing.",priority:1});
+    options.sort((a,b)=>b.priority-a.priority);
+    if (options.length) { recommendation = options[0].name; rationale = options[0].reason+" This is a data-led prompt, not an instruction to activate the chip automatically."; }
+    value.textContent = recommendation;
+    note.textContent = rationale;
+  };
   const renderCaptainShortlist = (plan: GameweekPlan) => {
     const list = document.getElementById("captain-shortlist");
     if (!list) return;
