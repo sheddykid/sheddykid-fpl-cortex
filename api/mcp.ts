@@ -1021,6 +1021,7 @@ async function execute(name:string,a:any,userId?:string) {
       };
       const teamFormRows = teamForm.map(team => ({
         team_id: team.team_id,
+        played: team.played,
         points_per_game: team.played ? team.points / team.played : 0,
         goal_difference_per_game: team.played
           ? (team.goals_for - team.goals_against) / team.played : 0,
