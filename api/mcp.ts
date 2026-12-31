@@ -235,7 +235,27 @@ async function getMyTeam(userId: string, fplManagerId?: number) {
     }
   }
 
-  const currentGameweek = snapshot?.gameweek ?? results[0]?.gameweek ?? null;
+  // Refresh rank and gameweek returns from the official manager endpoints.
+  // The saved database snapshot remains the fallback if FPL is slow or unavailable.
+  let liveEntry: any = null;
+  let liveHistory: any[] | null = null;
+  try {
+    const liveData = await Promise.race([
+      Promise.all([
+        get<any>(`entry/${manager.fpl_manager_id}/`),
+        get<any>(`entry/${manager.fpl_manager_id}/history/`)
+      ]),
+      new Promise<null>(resolve => setTimeout(() => resolve(null), 6500))
+    ]);
+    if (liveData) {
+      liveEntry = liveData[0];
+      liveHistory = Array.isArray(liveData[1]?.current) ? liveData[1].current : null;
+    }
+  } catch {
+    // Keep the last successful sync data rather than failing the whole team view.
+  }
+
+  const currentGameweek = liveEntry?.current_event ?? snapshot?.gameweek ?? results[0]?.gameweek ?? null;
   let freeTransfers = Number.isInteger(snapshot?.free_transfers) ? snapshot.free_transfers : 1;
   if (!Number.isInteger(snapshot?.free_transfers)) {
     for (const result of transferHistory.filter(row => row.gameweek < (currentGameweek ?? Number.MAX_SAFE_INTEGER))) {
@@ -252,12 +272,12 @@ async function getMyTeam(userId: string, fplManagerId?: number) {
     season_id: managerSeason.season_id,
     current_gameweek: currentGameweek,
     live: {
-      gameweek: currentGameweek,
-      points: results[0]?.points ?? null,
-      overall_points: null,
-      overall_rank: results[0]?.overall_rank ?? null,
-      gameweek_rank: results[0]?.gameweek_rank ?? null,
-      bank_m: snapshot?.bank_tenths == null ? null : snapshot.bank_tenths / 10,
+      gameweek: liveHistory?.at(-1)?.event ?? currentGameweek,
+      points: liveHistory?.at(-1)?.points ?? results[0]?.points ?? null,
+      overall_points: liveEntry?.summary_overall_points ?? liveHistory?.at(-1)?.total_points ?? null,
+      overall_rank: liveEntry?.summary_overall_rank ?? liveHistory?.at(-1)?.overall_rank ?? results[0]?.overall_rank ?? null,
+      gameweek_rank: liveHistory?.at(-1)?.rank ?? results[0]?.gameweek_rank ?? null,
+      bank_m: liveHistory?.at(-1)?.bank != null ? Number(liveHistory.at(-1).bank) / 10 : snapshot?.bank_tenths == null ? null : snapshot.bank_tenths / 10,
       free_transfers: freeTransfers
     },
     last_synced_at: managerSeason.last_synced_at,
@@ -270,7 +290,17 @@ async function getMyTeam(userId: string, fplManagerId?: number) {
       active_chip: snapshot.active_chip,
       squad
     } : null,
-    recent_gameweeks: results
+    recent_gameweeks: (liveHistory
+      ? liveHistory.slice(-10).map((week: any) => ({
+          gameweek: Number(week.event),
+          points: Number(week.points ?? 0),
+          points_on_bench: Number(week.points_on_bench ?? 0),
+          transfers_made: Number(week.event_transfers ?? 0),
+          transfer_cost: Number(week.event_transfers_cost ?? 0),
+          overall_rank: week.overall_rank == null ? null : Number(week.overall_rank),
+          gameweek_rank: week.rank == null ? null : Number(week.rank)
+        }))
+      : results)
   };
 }
 
