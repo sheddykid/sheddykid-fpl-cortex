@@ -906,6 +906,8 @@ async function execute(name:string,a:any,userId?:string) {
         get<any>(`entry/${a.team_id}/history/`),
         fixtures()
       ]);
+      const latestOverallRank = managerData.live?.overall_rank ?? entry.summary_overall_rank ?? null;
+      const latestOverallPoints = managerData.live?.overall_points ?? entry.summary_overall_points ?? null;
       const targetFixtures = fixtureRows.filter(fixture => fixture.event === event);
       const fixturesForTeam = (teamId: number, throughGameweek = event + 2) => fixtureRows
         .filter(fixture => fixture.event !== null
@@ -1223,8 +1225,8 @@ async function execute(name:string,a:any,userId?:string) {
         decisionRunId = await saveTransferDecisionRun(userId, a.team_id, event, transferSuggestions, {
           bank_m: Number.isFinite(plannerBankTenths) ? plannerBankTenths / 10 : null,
           free_transfers: freeTransfers,
-          rank: entry.summary_overall_rank ?? null,
-          overall_points: entry.summary_overall_points ?? null,
+          rank: latestOverallRank,
+          overall_points: latestOverallPoints,
           horizon_gameweeks: horizonEvents.map(gameweek => gameweek.id),
           score_method: "Relative multi-gameweek player score; not a points forecast."
         });
@@ -1286,7 +1288,7 @@ async function execute(name:string,a:any,userId?:string) {
         injury_watch: injuryWatch,
         set_piece_takers: setPiecePlayers,
         rank_context: {
-          overall_rank: entry.summary_overall_rank ?? null,
+          overall_rank: latestOverallRank,
           overall_points: entry.summary_overall_points ?? null,
           saved_captain: savedCaptain ? playerCard(savedCaptain, b) : null,
           low_ownership_options: differentialOptions
