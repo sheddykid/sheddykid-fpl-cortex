@@ -2610,8 +2610,7 @@ ${pageMarkup.performance}
       const item = document.createElement("li");
       const fixture = candidate.target_gameweek_fixtures[0];
       item.textContent = `${index + 1}. ${candidate.player.name} · ${candidate.recommendation_score.toFixed(1)}`
-        + (fixture ? ` · ${fixture.opponent} (${fixture.home ? "H" : "A"})` : "")
-        + (candidate.team_form_context ? ` · ${candidate.team_form_context}` : "");
+        + (fixture ? ` · ${fixture.opponent} (${fixture.home ? "H" : "A"})` : "");
       list.append(item);
     }
   };
