@@ -267,7 +267,7 @@ export async function syncManager(managerId: number, ownerUserId?: string): Prom
       ...(currentEvent ? [currentEvent] : []),
       ...(latestFinishedGameweek ? [latestFinishedGameweek] : [])
     ])).filter(Boolean)
-      .filter(gameweek => gameweek === currentEvent || gameweek === latestFinishedGameweek || !historicalSnapshotGws.has(gameweek))
+      .filter(gameweek => gameweek === currentEvent || !historicalSnapshotGws.has(gameweek))
       .sort((a, b) => a - b);
     const snapshotResults = await concurrencyMap(eventIds, 3, async gameweek => {
       try {
