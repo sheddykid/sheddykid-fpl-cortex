@@ -265,7 +265,7 @@ async function getMyTeam(userId: string, fplManagerId?: number) {
   const currentGameweek = liveEntry?.current_event ?? snapshot?.gameweek ?? results[0]?.gameweek ?? null;
   // Rebuild the bank from the official season history. Wildcard/Free Hit weeks
   // preserve previously banked transfers, but consume that week's new free transfer.
-  const historyRows = (liveHistory ?? transferHistory).slice().sort(
+  const historyRows = (liveHistory?.length ? liveHistory : transferHistory).slice().sort(
     (left: any, right: any) => Number(left.event ?? left.gameweek) - Number(right.event ?? right.gameweek)
   );
   const startedEvent = Number(liveEntry?.started_event ?? 1);
@@ -922,13 +922,15 @@ async function execute(name:string,a:any,userId?:string) {
         ? source.now_cost + (a.bank_m ?? 0) * 10
         : Math.round(a.budget_m * 10);
       let clubCounts = new Map<number, number>();
+      let sourceIsOwned = false;
       if (a.team_id) {
         const squad = await managerSquad();
         for (const player of squad.players) clubCounts.set(player.team, (clubCounts.get(player.team) ?? 0) + 1);
+        sourceIsOwned = Boolean(source && squad.players.some(player => player.id === source.id));
       }
       return {
         targets:all.filter(p=>p.element_type===positionId&&p.now_cost<=budget&&p.minutes>=90
-          && (!a.team_id || (clubCounts.get(p.team) ?? 0) - (source?.team === p.team ? 1 : 0) < 3))
+          && (!a.team_id || (clubCounts.get(p.team) ?? 0) - (sourceIsOwned && source?.team === p.team ? 1 : 0) < 3))
           .sort((x,y)=>selectionScore(y)-selectionScore(x))
           .slice(0,a.limit??15)
           .map(p=>({...playerCard(p,b),availability_adjusted_score:selectionScore(p)})),
