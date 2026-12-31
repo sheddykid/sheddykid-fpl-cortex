@@ -163,15 +163,23 @@ export async function fplGet<T>(path: string): Promise<T> {
       try {
         const response = await fetch(url, {
           headers: {
-            Accept: "application/json",
-            "User-Agent": "Sheddykid-FPL-Cortex/0.2 (+https://github.com/sheddykid/sheddykid-fpl-cortex)"
+            Accept: "application/json, text/plain, */*",
+            "Accept-Language": "en-GB,en;q=0.9",
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+            Referer: "https://fantasy.premierleague.com/",
+            Origin: "https://fantasy.premierleague.com"
           },
           signal: AbortSignal.timeout(15000)
         });
-        if (response.status === 429 || response.status >= 500) {
+        const normalizedPath = path.startsWith("/") ? path.slice(1) : path;
+        const retryable403 = response.status === 403
+          && normalizedPath !== "bootstrap-static/"
+          && normalizedPath !== "fixtures/";
+        if (response.status === 429 || response.status >= 500 || retryable403) {
           lastError = new FplApiError(response.status, path);
           const retryAfter = Number(response.headers.get("retry-after") ?? 0);
-          await new Promise(resolve => setTimeout(resolve, retryAfter > 0 ? retryAfter * 1000 : 500 * (attempt + 1)));
+          const backoffMs = response.status === 403 ? 1000 * (2 ** attempt) : 500 * (attempt + 1);
+          await new Promise(resolve => setTimeout(resolve, retryAfter > 0 ? retryAfter * 1000 : backoffMs));
           continue;
         }
         if (!response.ok) {
