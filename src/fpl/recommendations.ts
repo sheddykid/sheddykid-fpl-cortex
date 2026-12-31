@@ -4,6 +4,8 @@ export type GameweekSignals = {
   form: number;
   expected_goal_involvements_per_start: number;
   fixture_ease: number;
+  team_form?: number;
+  opponent_defence_form?: number;
   set_piece_involvement: number;
   availability: number;
   minutes: number;
@@ -16,6 +18,8 @@ export type GameweekScore = {
     recent_form: number;
     attacking_involvement: number;
     target_fixtures: number;
+    team_form: number;
+    opponent_defence_form: number;
     set_piece_involvement: number;
     availability: number;
     minutes_reliability: number;
@@ -23,11 +27,13 @@ export type GameweekScore = {
 };
 
 export const gameweekScoreWeights = {
-  season_output: 0.35,
-  recent_form: 0.2,
-  attacking_involvement: 0.2,
-  target_fixtures: 0.15,
-  set_piece_involvement: 0.1
+  season_output: 0.30,
+  recent_form: 0.18,
+  attacking_involvement: 0.18,
+  target_fixtures: 0.14,
+  team_form: 0.08,
+  opponent_defence_form: 0.08,
+  set_piece_involvement: 0.04
 } as const;
 
 function percentile(value: number, population: number[]): number {
@@ -55,6 +61,8 @@ export function scoreGameweekPlayers(players: GameweekSignals[]): Map<number, Ga
         populations.attacking_involvement
       ),
       target_fixtures: percentile(player.fixture_ease, populations.target_fixtures),
+      team_form: Math.max(0, Math.min(100, player.team_form ?? 50)),
+      opponent_defence_form: Math.max(0, Math.min(100, player.opponent_defence_form ?? 50)),
       set_piece_involvement: percentile(
         player.set_piece_involvement,
         populations.set_piece_involvement
@@ -66,6 +74,8 @@ export function scoreGameweekPlayers(players: GameweekSignals[]): Map<number, Ga
       + components.recent_form * gameweekScoreWeights.recent_form
       + components.attacking_involvement * gameweekScoreWeights.attacking_involvement
       + components.target_fixtures * gameweekScoreWeights.target_fixtures
+      + components.team_form * gameweekScoreWeights.team_form
+      + components.opponent_defence_form * gameweekScoreWeights.opponent_defence_form
       + components.set_piece_involvement * gameweekScoreWeights.set_piece_involvement;
     const score = weightedEvidence * components.availability * components.minutes_reliability;
     return [player.id, { score: Math.round(score * 10) / 10, components }];
