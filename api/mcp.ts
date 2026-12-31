@@ -376,7 +376,7 @@ async function saveTransferDecisionRun(userId: string, teamId: number, gameweek:
   return run.id;
 }
 
-async function saveGameweekRecommendationSnapshot(userId: string, teamId: number, gameweek: number, deadlineTime: string | null, lineup: Player[], bench: Player[], captain: Player, viceCaptain: Player | undefined, chipRecommendation: { name: string; reason: string }, formation: string, scoreFor: (player: Player) => number, scoreComponentsFor: (player: Player) => Record<string, number>, fixturesForTeam: (teamId: number, throughGameweek?: number) => any[], b: Bootstrap) {
+async function saveGameweekRecommendationSnapshot(userId: string, teamId: number, gameweek: number, deadlineTime: string | null, lineup: Player[], bench: Player[], captain: Player, viceCaptain: Player | undefined, chipRecommendation: { name: string; reason: string }, formation: string, scoreFor: (player: Player) => number, scoreComponentsFor: (player: Player) => Record<string, number> | null, fixturesForTeam: (teamId: number, throughGameweek?: number) => any[], b: Bootstrap) {
   if (!deadlineTime || new Date(deadlineTime).getTime() <= Date.now()) return null;
   const db = getDb();
   const manager = await checked<any>(db.from("managers").select("id").eq("owner_user_id", userId).eq("fpl_manager_id", teamId).maybeSingle());
@@ -432,7 +432,7 @@ async function getRecommendationPerformance(userId: string, teamId: number) {
   const normaliseChip = (value: unknown) => String(value ?? "").toLowerCase().replace(/[ _-]/g, "");
   const snapshots = runs.map(run => {
     const decisions = (run.decisions ?? []).slice().sort((a: any, b: any) => Number(a.rank_order) - Number(b.rank_order));
-    const players = decisions.map((decision: any) => {
+    const players: Array<{ name: string; player_id: number | null; position: string; action: string; recommendation_score: number | null; is_captain: boolean; actual_points: number | null; actual_minutes: number | null }> = decisions.map((decision: any) => {
       const recommendation = decision.recommendation ?? {};
       const stat = decision.subject_player_season_id ? statMap.get(String(decision.subject_player_season_id) + ":" + Number(run.gameweek)) : null;
       return { name: recommendation.player?.name ?? "Unknown player", player_id: recommendation.player?.id ?? null, position: recommendation.player?.position ?? "—", action: decision.action, recommendation_score: recommendation.recommendation_score ?? null, is_captain: Boolean(recommendation.is_captain), actual_points: stat ? Number(stat.points ?? 0) : null, actual_minutes: stat ? Number(stat.minutes ?? 0) : null };
