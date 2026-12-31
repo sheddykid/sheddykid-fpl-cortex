@@ -280,12 +280,19 @@ const recommendationPerformanceSchema = z.object({
     captain_name: z.string().nullable(),
     captain_points: z.number().nullable(),
     official_team_points: z.number().nullable(),
+    selection_hit_rate: z.number().nullable().optional(),
+    captain_hit: z.boolean().nullable().optional(),
     finished: z.boolean(),
     evaluated: z.boolean(),
     status: z.string(),
     starting_xi: z.array(z.object({ name: z.string(), actual_points: z.number().nullable() }).passthrough()),
     bench: z.array(z.object({ name: z.string(), actual_points: z.number().nullable() }).passthrough())
-  }).passthrough())
+  }).passthrough()),
+  accuracy: z.object({
+    evaluated_gameweeks: z.number().int(),
+    starting_player_hit_rate: z.number().nullable(),
+    captain_hit_rate: z.number().nullable()
+  }).optional()
 }).passthrough();
 
 const transferDecisionHistorySchema = z.object({
@@ -1943,9 +1950,14 @@ ${pageMarkup.performance}
     const chipReviews = evaluated.filter(item => item.chip_match !== null);
     const chipMatches = chipReviews.filter(item => item.chip_match).length;
     setText("recommendation-chip-matches", chipReviews.length ? chipMatches + " / " + chipReviews.length : "—");
-    setText("recommendation-performance-status", data.tracked_gameweeks
+    const baseStatus = data.tracked_gameweeks
       ? evaluated.length + " of " + data.tracked_gameweeks + " gameweeks evaluated"
-      : "No pre-deadline snapshots yet");
+      : "No pre-deadline snapshots yet";
+    const accuracy = data.accuracy;
+    const accuracyText = accuracy?.evaluated_gameweeks
+      ? ` · XI 4+ point return rate ${accuracy.starting_player_hit_rate === null ? "—" : accuracy.starting_player_hit_rate.toFixed(0) + "%"} · captain hit rate ${accuracy.captain_hit_rate === null ? "—" : accuracy.captain_hit_rate.toFixed(0) + "%"}`
+      : "";
+    setText("recommendation-performance-status", baseStatus + accuracyText);
     const chipLabel = (value: string | null) => {
       const names: Record<string, string> = { wildcard: "Wildcard", freehit: "Free Hit", free_hit: "Free Hit", bboost: "Bench Boost", bench_boost: "Bench Boost", "3xc": "Triple Captain", triple_captain: "Triple Captain" };
       return value ? names[value.toLowerCase()] ?? value : "—";
@@ -2731,6 +2743,7 @@ ${pageMarkup.performance}
       const row = document.createElement("tr");
       const fixture = entry.target_gameweek_fixtures[0];
       if (showOrder) appendCell(row, String(index + 1));
+      if (entry.rotation_risk) row.title = `Historical rotation risk: ${entry.rotation_risk}. Start-security score: ${Number(entry.rotation_security ?? 0).toFixed(0)}/100. This is a historical proxy, not a predicted lineup.`;
       appendCell(row, entry.player.name);
       appendCell(row, positionCode(entry.player.position));
       appendCell(row, entry.player.team);
