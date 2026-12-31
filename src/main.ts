@@ -168,6 +168,7 @@ const gameweekPlanSchema = z.object({
         difficulty: z.number()
       }).passthrough())
     }).passthrough()),
+    free_transfers: z.number().int().nullable().optional(),
     policy: z.string()
   }).passthrough(),
   differential_recommendations: z.array(z.object({
@@ -200,6 +201,27 @@ const gameweekPlanSchema = z.object({
     home: z.boolean(),
     difficulty: z.number()
   }).passthrough()),
+  team_form: z.array(z.object({
+    team: z.string(),
+    team_id: z.number().int(),
+    played: z.number().int(),
+    form: z.string(),
+    wins: z.number().int(),
+    draws: z.number().int(),
+    losses: z.number().int(),
+    goals_for: z.number().int(),
+    goals_against: z.number().int(),
+    points: z.number().int(),
+    matches: z.array(z.object({
+      gameweek: z.number().int(),
+      opponent: z.string(),
+      home: z.boolean(),
+      result: z.string(),
+      goals_for: z.number().int(),
+      goals_against: z.number().int()
+    }))
+  }).passthrough()),
+  team_form_updated_at: z.string(),
   form: z.array(plannedPlayerSchema),
   injury_watch: z.array(z.object({
     player: playerCardSchema,
@@ -2527,10 +2549,9 @@ ${pageMarkup.performance}
     if (activePage === "planner") void loadGameweekDeadline(plan.gameweek);
     setOdometer("stat-overall-points", plan.overall_points);
     // Overview rank is owned by the live team snapshot renderer.
-    setText("plan-free-transfers", currentTeam?.live?.free_transfers?.toString() ?? "—");
+    setText("plan-free-transfers", plan.transfers.free_transfers?.toString() ?? "—");
     setText("plan-formation", plan.formation);
     setText("plan-bank", plan.bank_m === null ? "—" : `£${plan.bank_m.toFixed(1)}m`);
-    setOdometer("plan-rank", currentTeam?.live?.overall_rank ?? plan.rank);
     setText("plan-captain", plan.captain.player.player.name);
     setText("captain-score", plan.captain.player.recommendation_score.toFixed(1));
     setText("plan-vice", plan.captain.vice_captain
@@ -2554,6 +2575,7 @@ ${pageMarkup.performance}
     renderTransferRows("transfers-body", plan);
     renderDifferentialRecommendations(plan);
     renderTargetFixtures(plan);
+    renderTeamForm(plan);
     renderRankAndChips(plan);
     renderInjuryWatch(plan);
     renderSetPieceWatch(plan);
@@ -2677,6 +2699,24 @@ ${pageMarkup.performance}
       }
       if (!plan.fixtures.length) appendEmptyRow(squadFixtures, "No upcoming squad fixtures available.", 5);
     }
+  };
+
+  const renderTeamForm = (plan: GameweekPlan) => {
+    const body = document.getElementById("team-form-body");
+    if (!(body instanceof HTMLTableSectionElement)) return;
+    body.replaceChildren();
+    for (const team of plan.team_form) {
+      const row = document.createElement("tr");
+      appendCell(row, team.team);
+      appendCell(row, team.form ? team.form.split("").join(" · ") : "—");
+      appendCell(row, `${team.wins}-${team.draws}-${team.losses}`);
+      appendCell(row, `${team.goals_for}-${team.goals_against}`);
+      appendCell(row, String(team.points));
+      body.append(row);
+    }
+    if (!plan.team_form.length) appendEmptyRow(body, "No completed team results are available yet.", 5);
+    const updated = document.getElementById("team-form-updated");
+    if (updated) updated.textContent = `Updated ${new Date(plan.team_form_updated_at).toLocaleString()}`;
   };
 
   const renderRankAndChips = (plan: GameweekPlan) => {
