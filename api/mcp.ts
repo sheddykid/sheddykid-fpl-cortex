@@ -960,9 +960,9 @@ async function execute(name:string,a:any,userId?:string) {
       );
       const chipPreservesBank = (gameweek: number) =>
         ["wildcard", "freehit"].includes(chipByGameweek.get(gameweek) ?? "");
-      let freeTransfers: number | null = transferHistoryRows.length
-        ? (event <= startedEvent ? 0 : 1)
-        : (event === managerData.current_gameweek ? managerData.live?.free_transfers ?? null : null);
+      let freeTransfers: number | null = event <= startedEvent
+        ? 0
+        : transferHistoryRows.length ? 1 : null;
       if (freeTransfers !== null && event > startedEvent) {
         for (let gameweek = startedEvent + 1; gameweek < event; gameweek += 1) {
           // Wildcard/Free Hit consume that Gameweek's new FT but retain the
