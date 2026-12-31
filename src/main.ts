@@ -2629,7 +2629,7 @@ ${pageMarkup.performance}
     const clubCodes: Record<string, string> = {
       arsenal: "ARS", "aston villa": "AVL", brighton: "BHA", "brighton and hove albion": "BHA",
       bournemouth: "BOU", brentford: "BRE", chelsea: "CHE", coventry: "COV", "coventry city": "COV",
-      "crystal palace": "CRY", everton: "EVE", fulham: "FUL", hull: "HUL", "hull city": "HUL",
+      "crystal palace": "CRY", everton: "EVE", fulham: "FUL", burnley: "BUR", "west ham": "WHU", "west ham united": "WHU", wolves: "WOL", "wolverhampton wanderers": "WOL",
       ipswich: "IPS", "ipswich town": "IPS", leeds: "LEE", "leeds united": "LEE", liverpool: "LIV",
       "man city": "MCI", "manchester city": "MCI", "man utd": "MUN", "manchester united": "MUN",
       newcastle: "NEW", "newcastle united": "NEW", "nottingham forest": "NFO",
@@ -2717,8 +2717,7 @@ ${pageMarkup.performance}
       <text x="600" y="62" text-anchor="middle" font-size="36" font-weight="800" fill="#ffffff">FPL CORTEX · GW ${plan.gameweek}</text>
       <text x="600" y="108" text-anchor="middle" font-size="25" fill="#cbd5e1">${escapeSvg(currentTeam?.manager.display_name ?? plan.manager ?? "Your FPL Team")} · Formation ${escapeSvg(plan.formation)}</text>
       <rect x="55" y="150" width="1090" height="870" rx="28" fill="#176b46" stroke="#d1fae5" stroke-width="4"/>
-      <path d="M55 585 H1145" stroke="#d1fae5" stroke-width="3" opacity=".75"/>
-      <circle cx="600" cy="585" r="105" fill="none" stroke="#d1fae5" stroke-width="3" opacity=".75"/>
+      <!-- Keep the pitch centre clear; no halfway line or centre circle. -->
       <rect x="350" y="150" width="500" height="130" fill="none" stroke="#d1fae5" stroke-width="3" opacity=".75"/>
       <rect x="350" y="890" width="500" height="130" fill="none" stroke="#d1fae5" stroke-width="3" opacity=".75"/>
       <rect x="465" y="150" width="270" height="48" fill="none" stroke="#d1fae5" stroke-width="3" opacity=".75"/>
