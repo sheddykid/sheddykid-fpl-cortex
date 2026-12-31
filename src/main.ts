@@ -800,53 +800,72 @@ function startApp(root: HTMLDivElement) {
             <h2 id="auth-title"></h2>
             <p id="auth-description" class="muted"></p>
             <form id="auth-form" class="form-stack">
-              <div id="auth-team-field">
+              <div id="auth-username-field" hidden>
+                <label for="auth-username">Username</label>
+                <input id="auth-username" name="username" type="text" autocomplete="username" minlength="3" maxlength="32" placeholder="Choose a username" />
+              </div>
+              <div id="auth-team-field" hidden>
                 <label for="auth-manager-id">FPL Team ID</label>
                 <input id="auth-manager-id" name="manager_id" type="text" inputmode="numeric" pattern="[0-9]+" autocomplete="off" placeholder="Enter your public FPL Team ID" />
                 <p class="field-hint">Your public team ID connects your FPL squad automatically. It is not your FPL password.</p>
               </div>
               <label for="auth-email">Email</label>
               <input id="auth-email" name="email" type="email" autocomplete="email" required />
-              <div id="auth-otp-field" hidden>
+              <div id="auth-password-field">
+                <label for="auth-password">Password</label>
+                <input id="auth-password" name="password" type="password" autocomplete="current-password" minlength="8" required />
+              </div>
+              <div id="auth-confirm-password-field" hidden>
+                <label for="auth-confirm-password">Confirm password</label>
+                <input id="auth-confirm-password" name="confirm_password" type="password" autocomplete="new-password" minlength="8" />
+              </div>
+              <section id="auth-verification-panel" hidden>
+                <p class="eyebrow">EMAIL VERIFICATION</p>
                 <label for="auth-otp">6-digit verification code</label>
                 <input id="auth-otp" name="token" type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" placeholder="Enter the code from your email" />
-                <p class="field-hint">The code expires. You can request another if it does.</p>
-              </div>
+                <p class="field-hint">Check your inbox and spam folder. Enter the code here to activate your account.</p>
+              </section>
               <button id="auth-submit" class="button button-primary" type="submit"></button>
-              <button id="auth-resend" class="text-button" type="button" hidden>Resend code</button>
+              <button id="auth-resend" class="text-button" type="button" hidden>Resend verification code</button>
             </form>
             <p id="auth-notice" class="notice" role="status" aria-live="polite"></p>
             <div class="auth-switch">
               <span id="auth-switch-label"></span>
               <button id="auth-switch" class="text-button" type="button"></button>
             </div>
-            <p class="privacy-note">Sign in securely with a one-time email code. FPL Cortex never asks for your FPL password.</p>
+            <p class="privacy-note">Your FPL Team ID links your public squad. FPL Cortex never asks for your official FPL password.</p>
           </div>
         </section>
       </main>
     `;
 
-    setText("auth-title", authMode === "signin" ? "Sign in with email" : "Create your account");
-    setText(
-      "auth-description",
-      authMode === "signin"
-        ? "Enter your email and we will send you a secure, one-time code."
-        : "Add your email and public FPL Team ID. We will email you a one-time code to verify your account."
-    );
-    setText("auth-submit", authMode === "signin" ? "Send sign-in code" : "Send verification code");
+    const isSignup = authMode === "signup";
+    setText("auth-title", isSignup ? "Create your account" : "Welcome back");
+    setText("auth-description", isSignup
+      ? "Create your login, connect your FPL Team ID, then verify your email."
+      : "Sign in with the email and password you registered with.");
+    setText("auth-submit", isSignup ? "Create account" : "Sign in");
+    const usernameField = document.getElementById("auth-username-field");
     const teamField = document.getElementById("auth-team-field");
-    const teamInput = document.getElementById("auth-manager-id");
-    if (teamField) teamField.hidden = authMode !== "signup";
-    if (teamInput instanceof HTMLInputElement) teamInput.required = authMode === "signup";
-    setText("auth-switch-label", authMode === "signin" ? "New to FPL Cortex?" : "Already have an account?");
-    setText("auth-switch", authMode === "signin" ? "Create an account" : "Sign in instead");
+    const usernameInput = document.getElementById("auth-username") as HTMLInputElement;
+    const teamInput = document.getElementById("auth-manager-id") as HTMLInputElement;
+    const confirmField = document.getElementById("auth-confirm-password-field");
+    const confirmInput = document.getElementById("auth-confirm-password") as HTMLInputElement;
+    if (usernameField) usernameField.hidden = !isSignup;
+    if (teamField) teamField.hidden = !isSignup;
+    usernameInput.required = isSignup;
+    teamInput.required = isSignup;
+    if (confirmField) confirmField.hidden = !isSignup;
+    confirmInput.required = isSignup;
+    setText("auth-switch-label", isSignup ? "Already have an account?" : "New to FPL Cortex?");
+    setText("auth-switch", isSignup ? "Sign in" : "Create an account");
     applyTheme(document.documentElement.dataset.theme === "light" ? "light" : "dark");
     document.getElementById("theme-toggle")?.addEventListener("click", () => {
       applyTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
     });
 
     document.getElementById("auth-switch")?.addEventListener("click", () => {
-      authMode = authMode === "signin" ? "signup" : "signin";
+      authMode = isSignup ? "signin" : "signup";
       renderAuth();
     });
 
@@ -855,63 +874,90 @@ function startApp(root: HTMLDivElement) {
       event.preventDefault();
       const submit = document.querySelector<HTMLButtonElement>("#auth-submit");
       const emailInput = document.querySelector<HTMLInputElement>("#auth-email");
+      const passwordInput = document.querySelector<HTMLInputElement>("#auth-password");
       const otpInput = document.querySelector<HTMLInputElement>("#auth-otp");
-      if (!submit || !emailInput || !otpInput) throw new Error("The authentication form is incomplete.");
+      if (!submit || !emailInput || !passwordInput || !otpInput) throw new Error("The authentication form is incomplete.");
       const email = emailInput.value.trim().toLowerCase();
+      const password = passwordInput.value;
       const formData = new FormData(form);
       const rawManagerId = formData.get("manager_id");
-      const managerId = authMode === "signup" ? Number(rawManagerId) : null;
+      const managerId = isSignup ? Number(rawManagerId) : null;
+      const username = String(formData.get("username") ?? "").trim();
       if (!emailInput.checkValidity()) {
         setNotice("auth-notice", "Enter a valid email address.", "error");
         return;
       }
-      if (authMode === "signup" && (!Number.isSafeInteger(managerId) || managerId! <= 0 || !/^\\d+$/.test(String(rawManagerId ?? "")))) {
+      if (isSignup && (username.length < 3 || username.length > 32)) {
+        setNotice("auth-notice", "Choose a username between 3 and 32 characters.", "error");
+        return;
+      }
+      if (isSignup && (!Number.isSafeInteger(managerId) || managerId! <= 0 || !/^\\d+$/.test(String(rawManagerId ?? "")))) {
         setNotice("auth-notice", "Enter a valid public FPL Team ID.", "error");
         return;
       }
 
       submit.disabled = true;
       try {
-        if (!pendingOtpEmail) {
-          setNotice("auth-notice", "Sending your one-time code…");
-          if (authMode === "signup") {
-            localStorage.setItem("fpl-cortex-pending-team", JSON.stringify({ email, managerId }));
+        if (pendingOtpEmail) {
+          const token = otpInput.value.trim();
+          if (!/^\\d{6}$/.test(token)) {
+            setNotice("auth-notice", "Enter the 6-digit code from your email.", "error");
+            return;
           }
-          const { error } = await supabase.auth.signInWithOtp({
+          setNotice("auth-notice", "Verifying your email…");
+          const { error } = await supabase.auth.verifyOtp({ email: pendingOtpEmail, token, type: "signup" });
+          if (error) throw error;
+          pendingOtpEmail = null;
+          setNotice("auth-notice", "Email verified. Your account is ready.", "success");
+          return;
+        }
+
+        if (isSignup) {
+          if (password.length < 8) {
+            setNotice("auth-notice", "Use a password with at least 8 characters.", "error");
+            return;
+          }
+          const confirmPassword = String(formData.get("confirm_password") ?? "");
+          if (password !== confirmPassword) {
+            setNotice("auth-notice", "The passwords do not match.", "error");
+            return;
+          }
+          localStorage.setItem("fpl-cortex-pending-team", JSON.stringify({ email, managerId }));
+          setNotice("auth-notice", "Creating your account and sending a verification code…");
+          const { error } = await supabase.auth.signUp({
             email,
-            options: {
-              shouldCreateUser: authMode === "signup",
-              data: authMode === "signup" ? { fpl_manager_id: managerId } : undefined
-            }
+            password,
+            options: { data: { username, fpl_manager_id: managerId } }
           });
           if (error) throw error;
           pendingOtpEmail = email;
+          const verificationPanel = document.getElementById("auth-verification-panel");
+          if (verificationPanel) verificationPanel.hidden = false;
+          const passwordField = document.getElementById("auth-password-field");
+          const confirmPasswordField = document.getElementById("auth-confirm-password-field");
+          if (passwordField) passwordField.hidden = true;
+          if (confirmPasswordField) confirmPasswordField.hidden = true;
+          passwordInput.required = false;
+          passwordInput.disabled = true;
+          confirmInput.required = false;
+          confirmInput.disabled = true;
+          usernameInput.disabled = true;
+          teamInput.disabled = true;
           emailInput.readOnly = true;
-          const team = document.getElementById("auth-team-field");
-          if (team) team.hidden = true;
-          const otpField = document.getElementById("auth-otp-field");
-          if (otpField) otpField.hidden = false;
           otpInput.required = true;
           otpInput.focus();
           const resend = document.getElementById("auth-resend");
           if (resend) resend.hidden = false;
           const switcher = document.querySelector<HTMLElement>(".auth-switch");
           if (switcher) switcher.hidden = true;
-          setText("auth-title", "Check your inbox");
-          setText("auth-description", `We sent a 6-digit sign-in code to ${email}. Enter it below to continue.`);
-          setText("auth-submit", "Verify code");
-          setNotice("auth-notice", "Code sent. Check your inbox and spam folder.", "success");
+          setText("auth-title", "Verify your email");
+          setText("auth-description", `We sent a verification code to ${email}. Enter it below to activate your account.`);
+          setText("auth-submit", "Verify email");
+          setNotice("auth-notice", "Verification code sent. Check your inbox and spam folder.", "success");
         } else {
-          const token = otpInput.value.trim();
-          if (!/^\\d{6}$/.test(token)) {
-            setNotice("auth-notice", "Enter the 6-digit code from your email.", "error");
-            return;
-          }
-          setNotice("auth-notice", "Verifying your code…");
-          const { error } = await supabase.auth.verifyOtp({ email: pendingOtpEmail, token, type: "email" });
+          setNotice("auth-notice", "Signing you in…");
+          const { error } = await supabase.auth.signInWithPassword({ email, password });
           if (error) throw error;
-          pendingOtpEmail = null;
-          setNotice("auth-notice", "Email verified. Signing you in…", "success");
         }
       } catch (error) {
         setNotice("auth-notice", error instanceof Error ? error.message : "Authentication failed. Try again.", "error");
@@ -925,11 +971,11 @@ function startApp(root: HTMLDivElement) {
       const resend = document.getElementById("auth-resend") as HTMLButtonElement;
       resend.disabled = true;
       try {
-        const { error } = await supabase.auth.signInWithOtp({ email: pendingOtpEmail, options: { shouldCreateUser: false } });
+        const { error } = await supabase.auth.resend({ type: "signup", email: pendingOtpEmail });
         if (error) throw error;
-        setNotice("auth-notice", "A new code has been sent.", "success");
+        setNotice("auth-notice", "A new verification code has been sent.", "success");
       } catch (error) {
-        setNotice("auth-notice", error instanceof Error ? error.message : "Unable to resend the code.", "error");
+        setNotice("auth-notice", error instanceof Error ? error.message : "Unable to resend the verification code.", "error");
       } finally {
         resend.disabled = false;
       }
