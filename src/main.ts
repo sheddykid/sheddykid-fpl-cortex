@@ -2637,20 +2637,31 @@ ${pageMarkup.performance}
       const tagMarkup = tag
         ? `<rect x="25" y="-48" width="${tag === "VC" ? 42 : 30}" height="26" rx="9" fill="#f8fafc"/><text x="${tag === "VC" ? 46 : 40}" y="-30" text-anchor="middle" font-size="17" font-weight="800" fill="#0f172a">${tag}</text>`
         : "";
+      const yellowCards = Number((player as any).yellow_cards ?? 0);
+      const yellowMarkup = yellowCards > 3 ? `<rect x="-62" y="-48" width="38" height="26" rx="9" fill="#facc15"/><text x="-43" y="-30" text-anchor="middle" font-size="16" font-weight="900" fill="#422006">${yellowCards}YC</text>` : "";
+      const fixture = entry.target_gameweek_fixtures[0];
+      const fdrRating = fixture ? Math.max(1, Math.min(5, Math.round(fixture.difficulty))) : 0;
+      const fdrColors = ["#16834a", "#70b84b", "#e8c547", "#e58a35", "#d94b4b"];
+      const fdrTextColors = ["#ffffff", "#10251a", "#30280b", "#24170b", "#ffffff"];
+      const fdrMarkup = fixture ? `<rect x="-42" y="112" width="84" height="23" rx="8" fill="${fdrColors[fdrRating - 1]}"/><text x="0" y="128" text-anchor="middle" font-size="13" font-weight="800" fill="${fdrTextColors[fdrRating - 1]}">FDR ${fixture.difficulty}</text>` : "";
       return `<g transform="translate(${x} ${y})">
+        ${yellowMarkup}
         <path d="M-17 -25 L-8 -36 L8 -36 L17 -25 L32 -16 L23 2 L16 -3 L16 25 L-16 25 L-16 -3 L-23 2 L-32 -16 Z" fill="${fill}" stroke="#f8fafc" stroke-width="3"/>
         <path d="M-8 -35 Q0 -23 8 -35" fill="none" stroke="#f8fafc" stroke-width="3"/>
+        <path d="M-7 -24 V23 M7 -24 V23" stroke="#ffffff" stroke-width="3" opacity=".22"/>
         <text x="0" y="5" text-anchor="middle" font-size="17" font-weight="900" fill="#0f172a">${escapeSvg(positionCode(player.position))}</text>
         ${tagMarkup}
         <text x="0" y="53" text-anchor="middle" font-size="19" font-weight="700" fill="#ffffff">${escapeSvg(player.name)}</text>
-        <text x="0" y="76" text-anchor="middle" font-size="14" fill="#d1fae5">${escapeSvg(player.team)} · ${escapeSvg(role)}</text>
+        <text x="0" y="76" text-anchor="middle" font-size="14" fill="#d1fae5">${escapeSvg(player.team)}</text>
+        <text x="0" y="98" text-anchor="middle" font-size="14" font-weight="700" fill="#ffffff">${escapeSvg(fixture ? `${fixture.opponent} (${fixture.home ? "H" : "A"})` : "No fixture")} · £${player.price_m.toFixed(1)}m</text>
+        ${fdrMarkup}
       </g>`;
     };
     const pitchRows = [
-      { position: "Forward", y: 355 },
-      { position: "Midfielder", y: 545 },
-      { position: "Defender", y: 735 },
-      { position: "Goalkeeper", y: 910 }
+      { position: "Goalkeeper", y: 300 },
+      { position: "Defender", y: 485 },
+      { position: "Midfielder", y: 675 },
+      { position: "Forward", y: 865 }
     ];
     const pitchPlayers = pitchRows.map(row => {
       const players = plan.starting_xi.filter(item => item.player.position === row.position);
@@ -2662,16 +2673,13 @@ ${pageMarkup.performance}
     const benchMarkup = plan.bench.map((entry, index) =>
       shirt(165 + index * 290, 1195, entry, index === 0 && entry.player.position === "Goalkeeper" ? "Bench GK" : `SUB ${index}`)
     ).join("");
-    const chipLabel = plan.chips.active_chip
-      ? plan.chips.active_chip.replaceAll("_", " ").toUpperCase()
-      : "NO CHIP ACTIVE";
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="1450" viewBox="0 0 1200 1450">
       <defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#071b17"/><stop offset="1" stop-color="#123b2c"/></linearGradient></defs>
       <rect width="1200" height="1450" fill="url(#bg)"/>
       <text x="600" y="62" text-anchor="middle" font-size="36" font-weight="800" fill="#ffffff">FPL CORTEX · GW ${plan.gameweek}</text>
       <text x="600" y="108" text-anchor="middle" font-size="25" fill="#cbd5e1">${escapeSvg(currentTeam?.manager.display_name ?? plan.manager ?? "Your FPL Team")} · Formation ${escapeSvg(plan.formation)}</text>
       <rect x="55" y="150" width="1090" height="870" rx="28" fill="#176b46" stroke="#d1fae5" stroke-width="4"/>
-      <path d="M55 585 H1145 M600 150 V1020" stroke="#d1fae5" stroke-width="3" opacity=".75"/>
+      <path d="M55 585 H1145" stroke="#d1fae5" stroke-width="3" opacity=".75"/>
       <circle cx="600" cy="585" r="105" fill="none" stroke="#d1fae5" stroke-width="3" opacity=".75"/>
       <rect x="350" y="150" width="500" height="130" fill="none" stroke="#d1fae5" stroke-width="3" opacity=".75"/>
       <rect x="350" y="890" width="500" height="130" fill="none" stroke="#d1fae5" stroke-width="3" opacity=".75"/>
@@ -2683,7 +2691,6 @@ ${pageMarkup.performance}
       <rect x="55" y="1300" width="1090" height="95" rx="20" fill="#0b241c" stroke="#4ade80" stroke-width="2"/>
       <text x="85" y="1340" font-size="22" font-weight="700" fill="#ffffff">CAPTAIN: ${escapeSvg(plan.captain.player.player.name)}</text>
       <text x="85" y="1373" font-size="20" fill="#cbd5e1">VICE-CAPTAIN: ${escapeSvg(plan.captain.vice_captain?.player.name ?? "Not assigned")}</text>
-      <text x="1110" y="1358" text-anchor="end" font-size="20" font-weight="800" fill="#86efac">CHIP: ${escapeSvg(chipLabel)}</text>
     </svg>`;
     const svgUrl = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml;charset=utf-8" }));
     try {
