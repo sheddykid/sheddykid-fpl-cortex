@@ -2626,6 +2626,45 @@ ${pageMarkup.performance}
       .replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&apos;");
     const captainId = plan.captain.player.player.id;
     const viceId = plan.captain.vice_captain?.player.id ?? null;
+    const clubCodes: Record<string, string> = {
+      arsenal: "ARS", "aston villa": "AVL", brighton: "BHA", "brighton and hove albion": "BHA",
+      bournemouth: "BOU", brentford: "BRE", chelsea: "CHE", coventry: "COV", "coventry city": "COV",
+      "crystal palace": "CRY", everton: "EVE", fulham: "FUL", hull: "HUL", "hull city": "HUL",
+      ipswich: "IPS", "ipswich town": "IPS", leeds: "LEE", "leeds united": "LEE", liverpool: "LIV",
+      "man city": "MCI", "manchester city": "MCI", "man utd": "MUN", "manchester united": "MUN",
+      newcastle: "NEW", "newcastle united": "NEW", "nottingham forest": "NFO",
+      sunderland: "SUN", tottenham: "TOT", spurs: "TOT"
+    };
+    const getKitUrl = (entry: GameweekPlan["starting_xi"][number] | GameweekPlan["bench"][number]) => {
+      const club = clubCodes[String(entry.player.team).trim().toLowerCase()];
+      if (!club) return null;
+      const away = Boolean(entry.target_gameweek_fixtures[0] && !entry.target_gameweek_fixtures[0].home);
+      const suffix = entry.player.position === "Goalkeeper" ? (away ? "_AWAY_GK" : "_GK") : (away ? "_AWAY" : "");
+      return "https://www.fpl-analyzer.com/kits/" + club + suffix + ".svg";
+    };
+    const svgDataUrl = (source: string) => {
+      const bytes = new TextEncoder().encode(source);
+      let binary = "";
+      bytes.forEach(byte => { binary += String.fromCharCode(byte); });
+      return "data:image/svg+xml;base64," + btoa(binary);
+    };
+    const kitEntries = [...plan.starting_xi, ...plan.bench];
+    const kitUrls = [...new Set(kitEntries.map(getKitUrl).filter((url): url is string => Boolean(url)))];
+    const kitImages = new Map<string, string>();
+    await Promise.all(kitUrls.map(async url => {
+      const cacheKey = "fpl-cortex-kit-v1:" + url;
+      try {
+        const cached = localStorage.getItem(cacheKey);
+        if (cached) { kitImages.set(url, cached); return; }
+        const response = await fetch(url, { mode: "cors", credentials: "omit" });
+        if (!response.ok) throw new Error("Kit request failed: " + response.status);
+        const source = await response.text();
+        if (!/<svg[\\s>]/i.test(source)) throw new Error("Kit asset was not an SVG.");
+        const dataUrl = svgDataUrl(source);
+        kitImages.set(url, dataUrl);
+        try { localStorage.setItem(cacheKey, dataUrl); } catch { /* Browser storage may be full or disabled. */ }
+      } catch { /* Use the built-in shirt illustration if a kit cannot be loaded. */ }
+    }));
     const shirt = (x: number, y: number, entry: GameweekPlan["starting_xi"][number] | GameweekPlan["bench"][number], role: string) => {
       const player = entry.player;
       const fill = player.position === "Goalkeeper" ? "#f59e0b"
@@ -2646,10 +2685,9 @@ ${pageMarkup.performance}
       const fdrMarkup = fixture ? `<rect x="-42" y="112" width="84" height="23" rx="8" fill="${fdrColors[fdrRating - 1]}"/><text x="0" y="128" text-anchor="middle" font-size="13" font-weight="800" fill="${fdrTextColors[fdrRating - 1]}">FDR ${fixture.difficulty}</text>` : "";
       return `<g transform="translate(${x} ${y})">
         ${yellowMarkup}
-        <path d="M-17 -25 L-8 -36 L8 -36 L17 -25 L32 -16 L23 2 L16 -3 L16 25 L-16 25 L-16 -3 L-23 2 L-32 -16 Z" fill="${fill}" stroke="#f8fafc" stroke-width="3"/>
-        <path d="M-8 -35 Q0 -23 8 -35" fill="none" stroke="#f8fafc" stroke-width="3"/>
-        <path d="M-7 -24 V23 M7 -24 V23" stroke="#ffffff" stroke-width="3" opacity=".22"/>
-        <text x="0" y="5" text-anchor="middle" font-size="17" font-weight="900" fill="#0f172a">${escapeSvg(positionCode(player.position))}</text>
+        ${kitImages.get(getKitUrl(entry) ?? "")
+          ? '<image href="' + kitImages.get(getKitUrl(entry) ?? "") + '" x="-42" y="-45" width="84" height="82" preserveAspectRatio="xMidYMid meet"/>'
+          : '<path d="M-17 -25 L-8 -36 L8 -36 L17 -25 L32 -16 L23 2 L16 -3 L16 25 L-16 25 L-16 -3 L-23 2 L-32 -16 Z" fill="' + fill + '" stroke="#f8fafc" stroke-width="3"/><path d="M-8 -35 Q0 -23 8 -35" fill="none" stroke="#f8fafc" stroke-width="3"/><path d="M-7 -24 V23 M7 -24 V23" stroke="#ffffff" stroke-width="3" opacity=".22"/><text x="0" y="5" text-anchor="middle" font-size="17" font-weight="900" fill="#0f172a">' + escapeSvg(positionCode(player.position)) + '</text>'}
         ${tagMarkup}
         <text x="0" y="53" text-anchor="middle" font-size="19" font-weight="700" fill="#ffffff">${escapeSvg(player.name)}</text>
         <text x="0" y="76" text-anchor="middle" font-size="14" fill="#d1fae5">${escapeSvg(player.team)}</text>
