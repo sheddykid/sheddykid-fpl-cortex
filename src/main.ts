@@ -294,7 +294,11 @@ const recommendationPerformanceSchema = z.object({
     evaluated_gameweeks: z.number().int(),
     starting_player_hit_rate: z.number().nullable(),
     captain_hit_rate: z.number().nullable()
-  }).optional()
+  }).optional(),
+  historical_transfer_reviews: z.array(z.object({
+    gameweek: z.number().int(), generated_at: z.string(), summary: z.string().nullable(), evaluated: z.boolean(),
+    recommendations: z.array(z.object({ rank: z.number(), incoming_name: z.string(), outgoing_name: z.string(), incoming_points: z.number().nullable(), outgoing_points: z.number().nullable(), incoming_minutes: z.number().nullable(), outgoing_minutes: z.number().nullable(), points_difference: z.number().nullable(), actually_made: z.boolean() }))
+  })).optional()
 }).passthrough();
 
 const transferDecisionHistorySchema = z.object({
@@ -1977,6 +1981,24 @@ ${pageMarkup.performance}
       body.append(row);
     }
     if (!data.snapshots.length) appendEmptyRow(body, "No pre-deadline Planner snapshots have been recorded yet. Open the Planner before an upcoming deadline to start tracking recommendations.", 8);
+    const historicalBody = document.getElementById("historical-transfer-review-body");
+    const historicalStatus = document.getElementById("historical-transfer-review-status");
+    if (historicalBody instanceof HTMLTableSectionElement) {
+      historicalBody.replaceChildren();
+      const reviews = data.historical_transfer_reviews ?? [];
+      if (historicalStatus) historicalStatus.textContent = reviews.length ? "Retrospective review · excluded from accuracy totals" : "No saved historical recommendations";
+      for (const review of reviews) for (const recommendation of review.recommendations) {
+        const row = document.createElement("tr");
+        appendCell(row, "GW" + review.gameweek + " · #" + recommendation.rank);
+        appendCell(row, recommendation.outgoing_name); appendCell(row, recommendation.incoming_name);
+        appendCell(row, recommendation.outgoing_points === null ? "—" : String(recommendation.outgoing_points));
+        appendCell(row, recommendation.incoming_points === null ? "—" : String(recommendation.incoming_points));
+        appendCell(row, recommendation.points_difference === null ? "—" : (recommendation.points_difference > 0 ? "+" : "") + recommendation.points_difference);
+        appendCell(row, recommendation.actually_made ? "Made" : "Not made");
+        historicalBody.append(row);
+      }
+      if (!reviews.length) appendEmptyRow(historicalBody, "No saved historical transfer recommendations are available.", 7);
+    }
   };
 
   const loadRecommendationPerformance = async () => {
