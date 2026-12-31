@@ -1478,15 +1478,22 @@ ${pageMarkup.performance}
       if (session?.user.id && payload.data.managers.length > 0) {
         const syncKey = `fpl-cortex-initial-sync:${session.user.id}`;
         if (localStorage.getItem(syncKey) !== "complete") {
-          for (const manager of payload.data.managers) {
-            await fetchApi("/api/managers", {
-              method: "POST",
-              body: JSON.stringify({ manager_id: manager.fpl_manager_id, sync: true })
-            });
+          try {
+            for (const manager of payload.data.managers) {
+              await fetchApi("/api/managers", {
+                method: "POST",
+                body: JSON.stringify({ manager_id: manager.fpl_manager_id, sync: true })
+              });
+            }
+            localStorage.setItem(syncKey, "complete");
+            payload = managersResponseSchema.safeParse(await fetchApi("/api/managers"));
+            if (!payload.success) throw new Error("The manager API returned an unexpected response after the initial sync.");
+          } catch (syncError) {
+            // A sync failure must not erase a manager that the authenticated GET
+            // already confirmed is linked to this account.
+            const message = syncError instanceof Error ? syncError.message : "Initial FPL sync failed.";
+            setNotice("manager-notice", `Team linked. Initial sync failed: ${message}`, "error");
           }
-          localStorage.setItem(syncKey, "complete");
-          payload = managersResponseSchema.safeParse(await fetchApi("/api/managers"));
-          if (!payload.success) throw new Error("The manager API returned an unexpected response after the initial sync.");
         }
       }
       managers = payload.data.managers;
