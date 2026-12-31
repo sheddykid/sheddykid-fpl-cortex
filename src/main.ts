@@ -797,10 +797,15 @@ function startApp(root: HTMLDivElement) {
             <h2 id="auth-title"></h2>
             <p id="auth-description" class="muted"></p>
             <form id="auth-form" class="form-stack">
+              <div id="auth-team-field">
+                <label for="auth-manager-id">FPL Team ID</label>
+                <input id="auth-manager-id" name="manager_id" type="text" inputmode="numeric" pattern="[0-9]+" autocomplete="off" placeholder="Enter your public FPL Team ID" />
+                <p class="field-hint">Your public team ID connects your FPL squad automatically. It is not your FPL password.</p>
+              </div>
               <label for="auth-email">Email</label>
               <input id="auth-email" name="email" type="email" autocomplete="email" required />
               <label for="auth-password">Password</label>
-              <input id="auth-password" name="password" type="password" autocomplete="current-password" minlength="8" required />
+              <input id="auth-password" name="password" type="password" autocomplete="new-password" minlength="8" required />
               <button id="auth-submit" class="button button-primary" type="submit"></button>
             </form>
             <p id="auth-notice" class="notice" role="status" aria-live="polite"></p>
@@ -822,6 +827,10 @@ function startApp(root: HTMLDivElement) {
         : "Create an account to save your FPL team and analysis in FPL Cortex."
     );
     setText("auth-submit", authMode === "signin" ? "Sign in" : "Create account");
+    const teamField = document.getElementById("auth-team-field");
+    const teamInput = document.getElementById("auth-manager-id");
+    if (teamField) teamField.hidden = authMode !== "signup";
+    if (teamInput instanceof HTMLInputElement) teamInput.required = authMode === "signup";
     setText("auth-switch-label", authMode === "signin" ? "New to FPL Cortex?" : "Already have an account?");
     setText("auth-switch", authMode === "signin" ? "Create an account" : "Sign in instead");
     applyTheme(document.documentElement.dataset.theme === "light" ? "light" : "dark");
@@ -842,22 +851,32 @@ function startApp(root: HTMLDivElement) {
       const formData = new FormData(form);
       const email = formData.get("email");
       const password = formData.get("password");
+      const rawManagerId = formData.get("manager_id");
       if (typeof email !== "string" || typeof password !== "string") {
         setNotice("auth-notice", "Enter your email and password.", "error");
+        return;
+      }
+      const managerId = authMode === "signup" ? Number(rawManagerId) : null;
+      if (authMode === "signup" && (!Number.isSafeInteger(managerId) || managerId! <= 0 || !/^\\d+$/.test(String(rawManagerId ?? "")))) {
+        setNotice("auth-notice", "Enter a valid public FPL Team ID.", "error");
         return;
       }
       submit.disabled = true;
       setNotice("auth-notice", authMode === "signin" ? "Signing in…" : "Creating your account…");
       try {
         if (authMode === "signup") {
+          localStorage.setItem("fpl-cortex-pending-team", JSON.stringify({ email: email.trim().toLowerCase(), managerId }));
           const { data, error } = await supabase.auth.signUp({
             email: email.trim(),
             password,
             options: { emailRedirectTo: window.location.origin }
           });
-          if (error) throw error;
+          if (error) {
+            localStorage.removeItem("fpl-cortex-pending-team");
+            throw error;
+          }
           if (!data.session) {
-            setNotice("auth-notice", "Account created. Check your email to confirm it, then sign in.", "success");
+            setNotice("auth-notice", "Account created. Confirm your email using the link we sent. Your FPL Team ID will connect automatically when you sign in.", "success");
           }
         } else {
           const { error } = await supabase.auth.signInWithPassword({
@@ -1431,8 +1450,28 @@ ${pageMarkup.performance}
   const refreshManagers = async (): Promise<boolean> => {
     setNotice("manager-notice", "Loading your linked teams…");
     try {
-      const payload = managersResponseSchema.safeParse(await fetchApi("/api/managers"));
+      let payload = managersResponseSchema.safeParse(await fetchApi("/api/managers"));
       if (!payload.success) throw new Error("The manager API returned an unexpected response.");
+      const pendingRaw = localStorage.getItem("fpl-cortex-pending-team");
+      if (pendingRaw && session?.user.email) {
+        try {
+          const pending = z.object({ email: z.string().email(), managerId: z.number().int().positive() }).parse(JSON.parse(pendingRaw));
+          if (pending.email === session.user.email.toLowerCase()) {
+            if (!payload.data.managers.some(manager => manager.fpl_manager_id === pending.managerId)) {
+              await fetchApi("/api/managers", {
+                method: "POST",
+                body: JSON.stringify({ manager_id: pending.managerId })
+              });
+              payload = managersResponseSchema.safeParse(await fetchApi("/api/managers"));
+              if (!payload.success) throw new Error("The manager API returned an unexpected response after linking your team.");
+            }
+            localStorage.removeItem("fpl-cortex-pending-team");
+          }
+        } catch (error) {
+          const message = error instanceof Error ? error.message : "Unable to connect the FPL team supplied during registration.";
+          throw new Error(`Your account is ready, but automatic team linking failed: ${message}`);
+        }
+      }
       managers = payload.data.managers;
       const onboarding = document.getElementById("overview-onboarding");
       if (onboarding) onboarding.hidden = managers.length > 0;
