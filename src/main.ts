@@ -3918,7 +3918,7 @@ ${pageMarkup.performance}
     if(!pill)return;
     const now=Date.now();
     try {
-      if(!gameweekTickerEvents.length || now-gameweekTickerLastFetch>60_000){
+      if(!gameweekTickerEvents.length || now-gameweekTickerLastFetch>15_000){
         const response=await fetch("/api/gameweek-info",{cache:"no-store"});
         const parsed=gameweekEventsSchema.parse(await readJson(response));
         gameweekTickerEvents=parsed.events; gameweekTickerLastFetch=now;
