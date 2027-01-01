@@ -9,8 +9,8 @@ export const performancePage = `
         <article class="stat-card"><span class="stat-label">Average captain return</span><strong id="recommendation-average-captain">—</strong></article>
         <article class="stat-card"><span class="stat-label">Chip matches</span><strong id="recommendation-chip-matches">—</strong></article>
       </div>
-      <div class="table-wrap"><table><thead><tr><th>GW</th><th>Formation</th><th>Recommended XI pts</th><th>Captain return</th><th>Bench pts</th><th>Chip recommended</th><th>Chip used</th><th>Evaluation</th></tr></thead><tbody id="recommendation-performance-body"></tbody></table></div>
-      <p class="table-note">XI points include the recommended captain’s doubled return. Bench points are shown separately.</p>
+      <div class="table-wrap"><table><thead><tr><th>GW</th><th>Formation</th><th>Recommended XI pts</th><th>Captain return</th><th>Bench pts</th><th>Auto subs</th><th>Chip recommended</th><th>Chip used</th><th>Evaluation</th></tr></thead><tbody id="recommendation-performance-body"></tbody></table></div>
+      <p class="table-note">XI points include formation-valid automatic substitutions, the captain multiplier and the recommended chip effect. Bench points are shown separately unless Bench Boost is recommended.</p>
       <div class="card-heading historical-review-heading"><div><p class="eyebrow">TRANSFER RECOMMENDATIONS</p><h3>Recommended transfers · actual returns</h3></div><span id="historical-transfer-review-status" class="muted small">Loading transfer results…</span></div>
       <p class="muted">Incoming and outgoing players are compared by their actual points in each completed gameweek.</p>
       <div class="table-wrap"><table><thead><tr><th>GW / rank</th><th>Player out</th><th>Player in</th><th>Out pts</th><th>In pts</th><th>Difference</th><th>Transfer</th></tr></thead><tbody id="historical-transfer-review-body"></tbody></table></div>
