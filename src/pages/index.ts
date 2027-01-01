@@ -2,7 +2,7 @@
 import { overviewPage } from "./overview.js";
 import { plannerPage } from "./planner.js";
 import { playersPage } from "./players.js";
-import { transferLabPage } from "./transfer-lab.js";
+import { transferLabPage } from "./transfer-lab-lineup.js";
 import { fixturesPage } from "./fixtures.js";
 import { rankPage } from "./rank.js";
 import { injuriesPage } from "./injuries.js";

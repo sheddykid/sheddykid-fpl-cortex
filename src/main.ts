@@ -7,14 +7,16 @@ const app = document.querySelector<HTMLDivElement>("#app");
 if (!app) throw new Error("The FPL Cortex app root is missing.");
 
 type Theme = "dark" | "light";
-const savedTheme = localStorage.getItem("fpl-cortex-theme");
-const initialTheme: Theme = savedTheme === "light" || savedTheme === "dark"
-  ? savedTheme
-  : window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+const themePreferenceKey = "fpl-cortex-theme-preference";
+const savedThemePreference = localStorage.getItem(themePreferenceKey);
+const systemTheme = window.matchMedia("(prefers-color-scheme: dark)");
+let hasUserThemePreference = savedThemePreference === "light" || savedThemePreference === "dark";
+const initialTheme: Theme = savedThemePreference === "light" || savedThemePreference === "dark"
+  ? savedThemePreference
+  : systemTheme.matches ? "dark" : "light";
 
 const applyTheme = (theme: Theme) => {
   document.documentElement.dataset.theme = theme;
-  localStorage.setItem("fpl-cortex-theme", theme);
   const themeColor = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
   if (themeColor) themeColor.content = theme === "light" ? "#f5f8f5" : "#081522";
   const button = document.getElementById("theme-toggle");
@@ -24,7 +26,16 @@ const applyTheme = (theme: Theme) => {
   }
 };
 
+const setThemePreference = (theme: Theme) => {
+  localStorage.setItem(themePreferenceKey, theme);
+  hasUserThemePreference = true;
+  applyTheme(theme);
+};
+
 applyTheme(initialTheme);
+systemTheme.addEventListener("change", event => {
+  if (!hasUserThemePreference) applyTheme(event.matches ? "dark" : "light");
+});
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
 const supabasePublishableKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
@@ -75,6 +86,7 @@ const teamResponseSchema = z.object({
       multiplier: z.number().int(),
       is_captain: z.boolean(),
       is_vice_captain: z.boolean(),
+      selling_price_tenths: z.number().nullable().optional(),
       player: z.object({
         web_name: z.string(),
         element_type: z.number().int(),
@@ -114,7 +126,12 @@ const playerCardSchema = z.object({
   ownership_pct: z.number(),
   status: z.string(),
   chance_of_playing_next_round: z.number().nullable(),
-  bonus: z.number().optional()
+  bonus: z.number().optional(),
+  clean_sheets: z.number().optional(),
+  yellow_cards: z.number().optional(),
+  defcon_points: z.number().nullable().optional(),
+  set_piece_score: z.number().optional(),
+  set_piece_roles: z.string().optional()
 }).passthrough();
 
 const plannedPlayerSchema = z.object({
@@ -313,7 +330,8 @@ const playerDirectorySchema = z.object({
     position_id: z.number().int(),
     expected_goal_involvements: z.number(),
     selected_by_percent: z.number(),
-    availability_probability: z.number()
+    availability_probability: z.number(),
+    defcon_points: z.number().nullable().optional()
   }).passthrough()),
   teams: z.array(z.object({
     id: z.number().int(),
@@ -407,6 +425,7 @@ type FplTrendData = z.infer<typeof fplTrendSchema>;
 type PageId = "overview" | "planner" | "players" | "transfer-lab" | "fixtures" | "rank" | "injuries" | "news-inbox" | "set-pieces" | "form" | "performance" | "watchlist";
 type LinkedManager = z.infer<typeof linkedManagerSchema>;
 type TeamData = z.infer<typeof teamResponseSchema>;
+type TransferLabSlot = NonNullable<TeamData["latest_snapshot"]>["squad"][number];
 type GameweekPlan = z.infer<typeof gameweekPlanSchema>;
 type PlayerDirectory = z.infer<typeof playerDirectorySchema>;
 
@@ -526,10 +545,15 @@ function startApp(root: HTMLDivElement) {
   const writeWatchlist = (entries: WatchlistEntry[]) => localStorage.setItem(watchlistKey(), JSON.stringify(entries.slice(0, 15)));
   let selectedTransferOutId: number | null = null;
   let transferLabCandidates: PlayerDirectory["players"] = [];
-  let transferLabSquad: any[] | null = null;
+  let transferLabSquad: TransferLabSlot[] | null = null;
+  let transferLabStartingIds: number[] = [];
+  let transferLabBenchIds: number[] = [];
+  let selectedLineupPlayerId: number | null = null;
+  let lineupCaptainId: number | null = null;
+  let lineupViceCaptainId: number | null = null;
+  let substitutionOutgoingId: number | null = null;
   let transferLabBank = 0;
   let transferLabTransfers = 0;
-  let transferLabChip = "none";
   let autoSyncTimer: number | null = null;
   let autoSyncInFlight = false;
   let startupSyncManagerId: number | null = null;
@@ -546,6 +570,9 @@ function startApp(root: HTMLDivElement) {
   let playerSortField = "points";
   let playerSortDirection: "asc" | "desc" = "desc";
   let playerSortTouched = false;
+  let teamFormSortField: "team" | "form" | "goals" | "points" = "points";
+  let teamFormSortDirection: "asc" | "desc" = "desc";
+  let teamFormSortTouched = false;
   let setPieceSortField = "recommendation";
   let setPieceSortDirection: "asc" | "desc" = "desc";
   let setPieceSortTouched = false;
@@ -932,7 +959,7 @@ function startApp(root: HTMLDivElement) {
     setText("auth-switch", isSignup ? "Sign in" : "Create an account");
     applyTheme(document.documentElement.dataset.theme === "light" ? "light" : "dark");
     document.getElementById("theme-toggle")?.addEventListener("click", () => {
-      applyTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
+      setThemePreference(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
     });
 
     document.getElementById("auth-switch")?.addEventListener("click", () => {
@@ -1388,7 +1415,7 @@ ${pageMarkup.performance}
 
     applyTheme(document.documentElement.dataset.theme === "light" ? "light" : "dark");
     document.getElementById("theme-toggle")?.addEventListener("click", () => {
-      applyTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
+      setThemePreference(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
     });
     const managerSelect = document.getElementById("manager-select");
     managerSelect?.addEventListener("change", event => {
@@ -1419,6 +1446,13 @@ ${pageMarkup.performance}
       gameweekPlanPromise = null;
       transferLabSquad = null;
       transferLabCandidates = [];
+      transferLabStartingIds = [];
+      transferLabBenchIds = [];
+      selectedLineupPlayerId = null;
+      lineupCaptainId = null;
+      lineupViceCaptainId = null;
+      substitutionOutgoingId = null;
+      selectedTransferOutId = null;
       transferLabTransfers = 0;
       void loadSelectedManager();
     });
@@ -1538,6 +1572,21 @@ ${pageMarkup.performance}
         void loadPlayerDirectory();
       });
     });
+    document.querySelectorAll<HTMLButtonElement>("[data-team-form-sort]").forEach(button => {
+      button.addEventListener("click", () => {
+        const field = button.dataset.teamFormSort;
+        if (field !== "team" && field !== "form" && field !== "goals" && field !== "points") return;
+        if (teamFormSortTouched && teamFormSortField === field) {
+          teamFormSortDirection = teamFormSortDirection === "desc" ? "asc" : "desc";
+        } else {
+          teamFormSortField = field;
+          teamFormSortDirection = field === "team" ? "asc" : "desc";
+          teamFormSortTouched = true;
+        }
+        updateSortHeadingIndicators("[data-team-form-sort]", "data-team-form-sort", teamFormSortField, teamFormSortDirection, teamFormSortTouched);
+        if (gameweekPlan) renderTeamForm(gameweekPlan);
+      });
+    });
     document.querySelectorAll<HTMLButtonElement>("[data-set-piece-sort]").forEach(button => {
       button.addEventListener("click", () => {
         const field = button.dataset.setPieceSort;
@@ -1577,17 +1626,17 @@ ${pageMarkup.performance}
       event.preventDefault();
       void testTransfer();
     });
-    document.getElementById("transfer-lab-chip")?.addEventListener("change", event => {
-      const target = event.currentTarget;
-      if (target instanceof HTMLSelectElement) transferLabChip = target.value;
-    });
+    document.getElementById("lineup-captain")?.addEventListener("click", () => setLineupRole("captain"));
+    document.getElementById("lineup-vice-captain")?.addEventListener("click", () => setLineupRole("vice"));
+    document.getElementById("lineup-substitute")?.addEventListener("click", startLineupSubstitution);
+    document.getElementById("lineup-transfer")?.addEventListener("click", () => { void beginTransferSelection(); });
     document.getElementById("transfer-pitch")?.addEventListener("click", event => {
       const target = event.target;
       if (!(target instanceof HTMLElement)) return;
-      const playerButton = target.closest<HTMLButtonElement>("[data-transfer-out-id]");
+      const playerButton = target.closest<HTMLButtonElement>("[data-player-id]");
       if (!playerButton) return;
-      const playerId = Number(playerButton.dataset.transferOutId);
-      if (Number.isSafeInteger(playerId)) selectTransferOut(playerId);
+      const playerId = Number(playerButton.dataset.playerId);
+      if (Number.isSafeInteger(playerId)) handleTransferPitchClick(playerId);
     });
     document.getElementById("player-modal-close")?.addEventListener("click", closePlayerModal);
     document.getElementById("actual-transfers-prev")?.addEventListener("click",()=>{actualTransfersPage=Math.max(1,actualTransfersPage-1);renderActualTransfersPage();});
@@ -1878,7 +1927,7 @@ ${pageMarkup.performance}
           ? null
           : (() => {
               const previous = [...weeks.slice(0, weeks.indexOf(item))].reverse().find(entry => entry.overall_rank !== null && entry.overall_rank !== undefined)?.overall_rank;
-              return previous === undefined ? null : previous - item.overall_rank;
+              return previous === undefined || previous === null ? null : previous - item.overall_rank;
             })();
         const tooltip = [
           `GW${item.gameweek}`,
@@ -1986,7 +2035,7 @@ ${pageMarkup.performance}
     if (historicalBody instanceof HTMLTableSectionElement) {
       historicalBody.replaceChildren();
       const reviews = data.historical_transfer_reviews ?? [];
-      if (historicalStatus) historicalStatus.textContent = reviews.length ? "Retrospective review · excluded from accuracy totals" : "No saved historical recommendations";
+      if (historicalStatus) historicalStatus.textContent = reviews.length ? "Actual player points · completed gameweeks" : "No pre-deadline transfer recommendations recorded";
       for (const review of reviews) for (const recommendation of review.recommendations) {
         const row = document.createElement("tr");
         appendCell(row, "GW" + review.gameweek + " · #" + recommendation.rank);
@@ -1997,7 +2046,7 @@ ${pageMarkup.performance}
         appendCell(row, recommendation.actually_made ? "Made" : "Not made");
         historicalBody.append(row);
       }
-      if (!reviews.length) appendEmptyRow(historicalBody, "No saved historical transfer recommendations are available.", 7);
+      if (!reviews.length) appendEmptyRow(historicalBody, "Open the Planner before an upcoming deadline to start tracking transfer recommendations.", 7);
     }
   };
 
@@ -2269,6 +2318,7 @@ ${pageMarkup.performance}
       appendCell(row, positionCode(player.position));
       appendCell(row, `£${player.price_m.toFixed(1)}m`);
       appendCell(row, String(player.total_points));
+      appendCell(row, player.defcon_points === null || player.defcon_points === undefined ? "—" : String(player.defcon_points));
       appendCell(row, player.form.toFixed(1));
       appendCell(row, player.minutes.toLocaleString());
       appendCell(row, String(player.bonus ?? 0));
@@ -2284,7 +2334,7 @@ ${pageMarkup.performance}
       row.append(watchCell);
       body.append(row);
     }
-    if (!directory.players.length) appendEmptyRow(body, "No players match these filters.", 10);
+    if (!directory.players.length) appendEmptyRow(body, "No players match these filters.", 11);
     setText("player-results-title", `${directory.total.toLocaleString()} players`);
     setText("player-page-label", `Page ${directory.page} of ${directory.total_pages}`);
     const previous = document.getElementById("players-prev");
@@ -2474,6 +2524,9 @@ ${pageMarkup.performance}
         metric_breakdown:z.array(z.object({metric:z.string(),percentile:z.number(),weight:z.number()})),
         defcon_matches:z.number().nullable().optional(),
         defcon_threshold:z.number().nullable().optional(),
+        defcon_points:z.number().nullable().optional(),
+        set_piece_score:z.number().optional(),
+        set_piece_roles:z.string().optional(),
         similar_players:z.array(z.object({player:playerCardSchema,similarity:z.number()})),
         injury_return_signal:z.object({returned_from_injury:z.boolean(),recent_minutes:z.number(),previous_five_minutes:z.number(),availability_probability:z.number()}),
         methodology:z.string()
@@ -2505,15 +2558,37 @@ ${pageMarkup.performance}
       const ratingLabel = document.createElement("span"); ratingLabel.textContent = response.already_in_squad ? "Already in your squad · no replacement score" : "Same-position rating · " + response.comparison.position;
       ratingPanel.append(ratingValue,ratingLabel);
       const statGrid = document.createElement("div"); statGrid.className = "player-profile-stats";
-      const stat = (label:string,value:string) => { const item=document.createElement("div"); const name=document.createElement("span"); name.textContent=label; const amount=document.createElement("strong"); amount.textContent=value; item.append(name,amount); return item; };
-      statGrid.append(stat("Clean sheets",String((response.player as any).clean_sheets ?? "—")),stat(`DEFCON matches (≥${response.defcon_threshold ?? (response.player.position === "Defender" ? 10 : 12)})`,response.defcon_matches == null ? "Not available" : String(response.defcon_matches)),stat("Points / game",response.player.points_per_game.toFixed(1)),stat("Minutes",response.player.minutes.toLocaleString()),stat("Bonus",String(response.player.bonus ?? 0)),stat("Selected by",response.player.ownership_pct.toFixed(1)+"%"),stat("Availability",response.player.chance_of_playing_next_round===null?"Unknown":response.player.chance_of_playing_next_round+"%"));
+      const stat = (label:string,value:string,detail?:string) => {
+        const item=document.createElement("div");
+        const name=document.createElement("span"); name.textContent=label;
+        const amount=document.createElement("strong"); amount.textContent=value;
+        item.append(name,amount);
+        if(detail){const note=document.createElement("small");note.className="player-profile-stat-detail";note.textContent=detail;item.append(note);}
+        return item;
+      };
+      const availabilityPct=response.player.chance_of_playing_next_round ?? (response.player.status==="a"?100:0);
+      statGrid.append(
+        stat("Clean sheets",String(response.player.clean_sheets ?? 0)),
+        stat("DEFCON points",String(response.defcon_points ?? 0)),
+        stat("Yellow cards",String(response.player.yellow_cards ?? 0)),
+        stat("Points / game",response.player.points_per_game.toFixed(1)),
+        stat("Minutes",response.player.minutes.toLocaleString()),
+        stat("Bonus",String(response.player.bonus ?? 0)),
+        stat("Selected by",response.player.ownership_pct.toFixed(1)+"%"),
+        stat("Availability",availabilityPct+"%"),
+        stat("Set-piece score",`${(response.set_piece_score ?? 0).toFixed(1)} / 10`,response.set_piece_roles ?? "No set-piece duties published")
+      );
       const analysisBlock=document.createElement("div"); analysisBlock.className="player-profile-analysis";
-      const analysisTitle=document.createElement("p"); analysisTitle.className="eyebrow"; analysisTitle.textContent="TEAM-SPECIFIC REPLACEMENT CHECK";
+      const analysisTitle=document.createElement("p"); analysisTitle.className="eyebrow"; analysisTitle.textContent="SQUAD COMPARISON";
       const analysisText=document.createElement("p");
       const comparedPlayer=response.comparison.compared_player;
-      analysisText.textContent=response.already_in_squad ? "This player is already in your linked squad. Cortex does not assign an incoming-player replacement score." : comparedPlayer ? response.comparison.verdict.replaceAll("_"," ") + (compareToPlayerId ? " versus your selected squad player: " : " versus your lowest-rated " + response.comparison.position.toLowerCase() + ": ") + comparedPlayer.name + " (" + (response.comparison.compared_player_score?.toFixed(1) ?? "—") + "/10)." : "No same-position player is available in your squad for a replacement comparison.";
-      const injuryNote=document.createElement("p"); injuryNote.className="muted small"; injuryNote.textContent=response.injury_return_signal.returned_from_injury ? "Return-from-injury signal: available status and increasing recent minutes after a low-minute period." : "Current availability and recent minutes are included in the rating; recovery is only flagged when recent minutes support it.";
-      const methodology=document.createElement("p"); methodology.className="muted small"; methodology.textContent=response.methodology;
+      const comparisonVerdicts:Record<string,string>={stronger_option:"Higher-rated option",marginal_upgrade:"Possible upgrade",similar_level:"Similar score",not_an_upgrade:"Lower-rated option",club_limit_reached:"Club limit reached",no_position_benchmark:"No same-position comparison",already_owned:"Already in squad"};
+      analysisText.textContent=response.already_in_squad
+        ? "This player is already in your saved squad."
+        : comparedPlayer
+          ? `${comparisonVerdicts[response.comparison.verdict] ?? "Compared"} against ${comparedPlayer.name} (${response.comparison.compared_player_score?.toFixed(1) ?? "—"}/10).`
+          : "No same-position player in your saved squad is available for comparison.";
+      const setPieceMethod=document.createElement("p");setPieceMethod.className="muted small";setPieceMethod.textContent="Set-piece score: first-choice penalties are worth 4 points; corners / indirect and direct free kicks are worth 3 each. Second choice earns half and later orders earn a quarter.";
       const squadOptions=(currentTeam?.latest_snapshot?.squad??[]).filter(slot=>slot.player&&slot.player.element_type===({Goalkeeper:1,Defender:2,Midfielder:3,Forward:4}[response.player.position]??0));
       if(!response.already_in_squad&&squadOptions.length){
         const compareLabel=document.createElement("label");compareLabel.className="player-compare-label";compareLabel.textContent="Compare against your squad player";
@@ -2522,7 +2597,7 @@ ${pageMarkup.performance}
         compareSelect.addEventListener("change",()=>void loadPlayerDetails(playerId,Number(compareSelect.value)));
         analysisBlock.append(compareLabel,compareSelect);
       }
-      analysisBlock.append(analysisTitle,analysisText,injuryNote,methodology);
+      analysisBlock.append(analysisTitle,analysisText,setPieceMethod);
       const similarBlock=document.createElement("div"); similarBlock.className="player-profile-analysis";
       const similarTitle=document.createElement("p"); similarTitle.className="eyebrow"; similarTitle.textContent="SIMILAR PLAYERS"; similarBlock.append(similarTitle);
       for(const item of response.similar_players){ const button=document.createElement("button"); button.type="button"; button.className="similar-player-option"; button.textContent=item.player.name+" · "+item.similarity+"% similar · £"+item.player.price_m.toFixed(1)+"m"; button.addEventListener("click",()=>void loadPlayerDetails(item.player.id)); similarBlock.append(button); }
@@ -2717,8 +2792,7 @@ ${pageMarkup.performance}
 
   const renderRecommendedChip = (plan: GameweekPlan) => {
     const value = document.getElementById("plan-recommended-chip");
-    const note = document.getElementById("plan-recommended-chip-note");
-    if (!value || !note) return;
+    if (!value) return;
     const firstSet = plan.gameweek <= 19;
     const used = new Set(plan.chips.used_chips.filter(chip => firstSet ? chip.gameweek <= 19 : chip.gameweek >= 20).map(chip => chip.chip.toLowerCase().replaceAll("_", "").replaceAll(" ", "")));
     const available = new Set(["wildcard", "freehit", "bboost", "3xc"].filter(key => !used.has(key)));
@@ -2726,20 +2800,18 @@ ${pageMarkup.performance}
     const fixtureCount = (team: string) => target?.fixtures.find(item => item.team === team)?.fixture_count ?? 0;
     const doubles = (players: GameweekPlan["starting_xi"]) => players.filter(player => fixtureCount(player.player.team) > 1);
     let recommendation = "Save chips";
-    let rationale = "No clear chip advantage is supported by the upcoming gameweek data. Keep your chips for a stronger opportunity.";
     const captainDouble = fixtureCount(plan.captain.player.player.team) > 1;
     const reliableBench = plan.bench.filter(player => player.availability_probability >= 0.75);
     const doubleBench = doubles(reliableBench);
     const blankStarters = plan.starting_xi.filter(player => fixtureCount(player.player.team) === 0).length;
-    const options: {name:string; reason:string; priority:number}[] = [];
-    if (available.has("3xc") && captainDouble) options.push({name:"Triple Captain",reason:plan.captain.player.player.name+" has multiple fixtures in GW"+plan.gameweek+".",priority:3});
-    if (available.has("bboost") && reliableBench.length === 4 && doubleBench.length >= 3) options.push({name:"Bench Boost",reason:"All four bench players look available and "+doubleBench.length+" have multiple fixtures.",priority:2});
-    if (available.has("freehit") && blankStarters >= 4) options.push({name:"Free Hit",reason:blankStarters+" recommended starters have no fixture in GW"+plan.gameweek+".",priority:4});
-    if (available.has("wildcard") && plan.injury_watch.length >= 5) options.push({name:"Wildcard",reason:plan.injury_watch.length+" players are flagged; confirm team news before committing.",priority:1});
+    const options: {name:string; priority:number}[] = [];
+    if (available.has("3xc") && captainDouble) options.push({name:"Triple Captain",priority:3});
+    if (available.has("bboost") && reliableBench.length === 4 && doubleBench.length >= 3) options.push({name:"Bench Boost",priority:2});
+    if (available.has("freehit") && blankStarters >= 4) options.push({name:"Free Hit",priority:4});
+    if (available.has("wildcard") && plan.injury_watch.length >= 5) options.push({name:"Wildcard",priority:1});
     options.sort((a,b)=>b.priority-a.priority);
-    if (options.length) { recommendation = options[0].name; rationale = options[0].reason+" This is a data-led prompt, not an instruction to activate the chip automatically."; }
+    if (options.length) recommendation = options[0].name;
     value.textContent = recommendation;
-    note.textContent = rationale;
   };
   const renderCaptainShortlist = (plan: GameweekPlan) => {
     const list = document.getElementById("captain-shortlist");
@@ -2866,18 +2938,40 @@ ${pageMarkup.performance}
     const body = document.getElementById("team-form-body");
     if (!(body instanceof HTMLTableSectionElement)) return;
     body.replaceChildren();
-    for (const team of plan.team_form) {
+    const formPoints = (team: GameweekPlan["team_form"][number]) => [...team.form].reduce(
+      (total, result) => total + (result === "W" ? 3 : result === "D" ? 1 : 0),
+      0
+    );
+    const sortedTeams = [...plan.team_form].sort((left, right) => {
+      let comparison = 0;
+      if (teamFormSortField === "team") comparison = left.team.localeCompare(right.team);
+      else if (teamFormSortField === "form") comparison = formPoints(left) - formPoints(right);
+      else if (teamFormSortField === "goals") {
+        comparison = (left.goals_for - left.goals_against) - (right.goals_for - right.goals_against)
+          || left.goals_for - right.goals_for;
+      } else comparison = left.points - right.points;
+      return teamFormSortDirection === "desc" ? -comparison : comparison;
+    });
+    for (const team of sortedTeams) {
       const row = document.createElement("tr");
       appendCell(row, team.team);
-      appendCell(row, team.form ? team.form.split("").join(" · ") : "—");
-      appendCell(row, `${team.wins}-${team.draws}-${team.losses}`);
+      const formCell = document.createElement("td");
+      formCell.className = "team-form-results";
+      formCell.setAttribute("aria-label", team.form ? `Last five: ${team.form.split("").join(", ")}` : "Last five: no results");
+      for (const result of team.form) {
+        const badge = document.createElement("span");
+        badge.className = `form-result form-result-${result.toLowerCase()}`;
+        badge.textContent = result;
+        badge.setAttribute("aria-hidden", "true");
+        formCell.append(badge);
+      }
+      if (!team.form) formCell.textContent = "—";
+      row.append(formCell);
       appendCell(row, `${team.goals_for}-${team.goals_against}`);
       appendCell(row, String(team.points));
       body.append(row);
     }
-    if (!plan.team_form.length) appendEmptyRow(body, "No completed team results are available yet.", 5);
-    const updated = document.getElementById("team-form-updated");
-    if (updated) updated.textContent = `Updated ${new Date(plan.team_form_updated_at).toLocaleString()}`;
+    if (!plan.team_form.length) appendEmptyRow(body, "No completed team results are available yet.", 4);
   };
 
   const renderRankAndChips = (plan: GameweekPlan) => {
@@ -2901,20 +2995,6 @@ ${pageMarkup.performance}
         item.textContent = "No used chips returned by FPL yet.";
         usedChips.append(item);
       }
-    }
-    const differentials = document.getElementById("differentials-body");
-    if (differentials instanceof HTMLTableSectionElement) {
-      differentials.replaceChildren();
-      for (const candidate of plan.rank_context.low_ownership_options.slice(0, 15)) {
-        const row = document.createElement("tr");
-        appendCell(row, candidate.player.name);
-        appendCell(row, candidate.player.team);
-        appendCell(row, `${candidate.player.ownership_pct.toFixed(1)}%`);
-        appendCell(row, candidate.recommendation_score.toFixed(1));
-        appendCell(row, `${Math.round(candidate.availability_probability * 100)}%`);
-        differentials.append(row);
-      }
-      if (!plan.rank_context.low_ownership_options.length) appendEmptyRow(differentials, "No low-ownership options in the current squad.", 5);
     }
     const chipFixtures = document.getElementById("chip-fixtures-body");
     if (chipFixtures instanceof HTMLTableSectionElement) {
@@ -3058,12 +3138,29 @@ ${pageMarkup.performance}
     }
   };
 
-  const newsReadStorageKey = () => "fpl-cortex-news-read:" + (selectedManagerId ?? "none");
+  const newsReadCache = new Map<string, Set<string>>();
+  const newsReadStorageKey = () => `fpl-cortex-news-read:${session?.user.id ?? "signed-out"}:${selectedManagerId ?? "none"}`;
   const readNewsIds = (): Set<string> => {
+    const key = newsReadStorageKey();
     try {
-      const values = JSON.parse(localStorage.getItem(newsReadStorageKey()) ?? "[]");
-      return new Set(Array.isArray(values) ? values.filter(value => typeof value === "string") : []);
-    } catch { return new Set(); }
+      const values = JSON.parse(localStorage.getItem(key) ?? "[]");
+      const ids = new Set<string>(Array.isArray(values) ? values.filter((value): value is string => typeof value === "string").slice(-600) : []);
+      newsReadCache.set(key, ids);
+      return new Set(ids);
+    } catch {
+      setPageNotice("News read status could not be restored from this browser.", "error");
+      return new Set(newsReadCache.get(key) ?? []);
+    }
+  };
+  const saveNewsReadIds = (ids: Set<string>) => {
+    const key = newsReadStorageKey();
+    const recentIds = new Set([...ids].slice(-600));
+    newsReadCache.set(key, recentIds);
+    try {
+      localStorage.setItem(key, JSON.stringify([...recentIds]));
+    } catch {
+      setPageNotice("This browser could not save news read status.", "error");
+    }
   };
   const updateNewsBadge = (count: number) => {
     const badge = document.getElementById("news-inbox-badge");
@@ -3140,7 +3237,7 @@ ${pageMarkup.performance}
       card.append(top, summary, meta);
       card.addEventListener("click", () => {
         readIds.add(item.id);
-        localStorage.setItem(newsReadStorageKey(), JSON.stringify([...readIds].slice(-600)));
+        saveNewsReadIds(readIds);
         card.classList.remove("news-item-unread"); card.classList.add("news-item-read");
         card.querySelector(".news-unread-dot")?.remove();
         updateNewsBadge(items.filter(entry => !readIds.has(entry.id)).length);
@@ -3159,7 +3256,7 @@ ${pageMarkup.performance}
         if (detail) {
           detail.replaceChildren();
           const paragraph = document.createElement("p"); paragraph.textContent = item.detail.slice(0, 520); detail.append(paragraph);
-          if (item.kind === "fpl") { const status = document.createElement("p"); status.textContent = "FPL status: " + item.status + " · Chance of playing: " + (item.chance == null ? "Unknown" : item.chance + "%"); detail.append(status); }
+          if (item.kind === "fpl") { const status = document.createElement("p"); status.textContent = "FPL status: " + item.status + " · Chance of playing: " + (item.chance ?? (item.status === "a" ? 100 : 0)) + "%"; detail.append(status); }
           else { const note = document.createElement("p"); note.className = "muted small"; note.textContent = "Journalist report; not automatically confirmed by the club."; detail.append(note); }
         }
         const original = dialog.querySelector(".news-item-original") as HTMLAnchorElement | null;
@@ -3174,7 +3271,7 @@ ${pageMarkup.performance}
     const count = renderInjuryChangeSummary(report);
     setText("news-inbox-count", String(count) + (count === 1 ? " item" : " items"));
     const journalistCount = report.journalist_news?.length ?? 0;
-    setText("news-inbox-updated", (report.monitor_checked_at ? "Last checked " + formatDate(report.monitor_checked_at) : "Latest feed; update time unavailable") + (journalistCount ? " · " + journalistCount + " journalist posts" : " · Journalist feed unavailable or empty"));
+    setText("news-inbox-updated", (report.monitor_checked_at ? "Last checked " + formatDate(report.monitor_checked_at) : "Latest feed") + (journalistCount ? " · " + journalistCount + " journalist posts" : " · No recent journalist posts"));
   };
 
   const renderFullInjuryReport = (report: z.infer<typeof injuryReportSchema>) => {
@@ -3207,74 +3304,231 @@ ${pageMarkup.performance}
   };
 
   const loadTransferLab = async () => {
-    const incoming = document.getElementById("transfer-lab-in");
-    if (!(incoming instanceof HTMLSelectElement)) return;
     const squad = currentTeam?.latest_snapshot?.squad ?? [];
+    if (!squad.length) {
+      setPageNotice("No saved squad is available for this team.", "error");
+      return;
+    }
     if (!transferLabSquad) {
       transferLabSquad = squad.map(slot => ({ ...slot, player: slot.player ? { ...slot.player } : null }));
       transferLabBank = currentTeam?.live?.bank_m ?? currentTeam?.latest_snapshot?.bank_m ?? 0;
+      const plan = await getGameweekPlan();
+      const playerIds = new Set(transferLabSquad.flatMap(slot => slot.player ? [slot.player.fpl_player_id] : []));
+      const recommendedStarting = plan.starting_xi
+        .map(entry => entry.player.id)
+        .filter(id => playerIds.has(id));
+      const recommendedBench = plan.bench
+        .map(entry => entry.player.id)
+        .filter(id => playerIds.has(id) && !recommendedStarting.includes(id));
+      const savedStarting = transferLabSquad
+        .filter(slot => slot.player && slot.position_in_squad <= 11)
+        .map(slot => slot.player!.fpl_player_id);
+      const savedBench = transferLabSquad
+        .filter(slot => slot.player && slot.position_in_squad > 11)
+        .map(slot => slot.player!.fpl_player_id);
+      transferLabStartingIds = recommendedStarting.length === 11 ? recommendedStarting : savedStarting;
+      transferLabBenchIds = [
+        ...recommendedBench.filter(id => !transferLabStartingIds.includes(id)),
+        ...savedBench.filter(id => !transferLabStartingIds.includes(id) && !recommendedBench.includes(id))
+      ].slice(0, 4);
+      lineupCaptainId = playerIds.has(plan.captain.player.player.id)
+        ? plan.captain.player.player.id
+        : transferLabSquad.find(slot => slot.is_captain)?.player?.fpl_player_id ?? null;
+      lineupViceCaptainId = plan.captain.vice_captain && playerIds.has(plan.captain.vice_captain.player.id)
+        ? plan.captain.vice_captain.player.id
+        : transferLabSquad.find(slot => slot.is_vice_captain)?.player?.fpl_player_id ?? null;
+      selectedLineupPlayerId = transferLabStartingIds[0] ?? null;
       const bankInput = document.getElementById("transfer-lab-bank");
       if (bankInput instanceof HTMLInputElement) bankInput.value = transferLabBank.toFixed(1);
     }
-    renderTransferPitch(transferLabSquad);
-    if (transferLabCandidates.length) return;
-    setPageNotice("Loading replacement players…");
-    const directory = playerDirectorySchema.safeParse(await callMcpTool("list_players", { page: 1, page_size: 100, sort_by: "points", availability_filter: "all" }));
-    if (!directory.success) throw new Error("The replacement player list returned an unexpected response.");
-    transferLabCandidates = directory.data.players;
-    setPageNotice("Transfer lab ready.", "success");
+    if (selectedLineupPlayerId !== null) selectLineupPlayer(selectedLineupPlayerId);
+    else {
+      renderTransferPitch();
+      updateLineupActions();
+    }
+    setPageNotice("");
   };
 
-  const renderTransferPitch = (squad: NonNullable<TeamData["latest_snapshot"]>["squad"]) => {
+  const renderTransferPitch = () => {
     const pitch = document.getElementById("transfer-pitch");
-    if (!(pitch instanceof HTMLDivElement)) return;
+    if (!(pitch instanceof HTMLDivElement) || !transferLabSquad) return;
     pitch.replaceChildren();
-    const groups: Array<[number, string]> = [[1, "Goalkeeper"], [2, "Defenders"], [3, "Midfielders"], [4, "Forwards"]];
-    for (const [position, label] of groups) {
+    const groups: Array<[number, string, number[]]> = [
+      [4, "Forwards", transferLabStartingIds],
+      [3, "Midfielders", transferLabStartingIds],
+      [2, "Defenders", transferLabStartingIds],
+      [1, "Goalkeeper", transferLabStartingIds]
+    ];
+    for (const [position, label, ids] of groups) {
       const row = document.createElement("div");
       row.className = "pitch-row";
       const heading = document.createElement("span");
       heading.className = "pitch-row-label";
       heading.textContent = label;
       row.append(heading);
-      const players = squad.filter(slot => slot.player?.element_type === position);
-      for (const slot of players) {
-        const player = slot.player;
-        if (!player) continue;
-        const card = document.createElement("button");
-        card.type = "button";
-        card.className = `pitch-player${selectedTransferOutId === player.fpl_player_id ? " pitch-player-selected" : ""}`;
-        card.dataset.transferOutId = String(player.fpl_player_id);
-        const shirt = document.createElement("span");
-        shirt.className = "pitch-shirt";
-        shirt.textContent = position === 1 ? "GK" : position === 2 ? "D" : position === 3 ? "M" : "F";
-        const name = document.createElement("strong");
-        name.textContent = player.web_name;
-        const price = document.createElement("small");
-        price.textContent = `£${player.price_m.toFixed(1)}m · ${player.team?.short_name ?? "—"}`;
-        card.append(shirt, name, price);
-        row.append(card);
+      for (const id of ids) {
+        const slot = transferLabSquad.find(item => item.player?.fpl_player_id === id);
+        if (slot?.player?.element_type === position) row.append(createLineupPlayerButton(slot));
       }
       pitch.append(row);
     }
+    const bench = document.createElement("div");
+    bench.className = "pitch-row pitch-bench-row";
+    const benchLabel = document.createElement("span");
+    benchLabel.className = "pitch-row-label";
+    benchLabel.textContent = "Substitutes";
+    bench.append(benchLabel);
+    for (const id of transferLabBenchIds) {
+      const slot = transferLabSquad.find(item => item.player?.fpl_player_id === id);
+      if (slot) bench.append(createLineupPlayerButton(slot));
+    }
+    pitch.append(bench);
   };
 
-  const selectTransferOut = (playerId: number) => {
-    const squadPlayer = transferLabSquad?.find(slot => slot.player?.fpl_player_id === playerId)?.player;
-    if (!squadPlayer) return;
-    selectedTransferOutId = playerId;
-    renderTransferPitch(transferLabSquad ?? []);
-    setText("transfer-lab-selected", squadPlayer.web_name);
-    setText("transfer-lab-selected-meta", `${positionLabel(squadPlayer.element_type)} · ${squadPlayer.team?.short_name ?? "—"} · £${squadPlayer.price_m.toFixed(1)}m`);
+  const createLineupPlayerButton = (slot: TransferLabSlot) => {
+    const player = slot.player;
+    const card = document.createElement("button");
+    card.type = "button";
+    card.className = `pitch-player${selectedLineupPlayerId === player?.fpl_player_id ? " pitch-player-selected" : ""}${substitutionOutgoingId === player?.fpl_player_id ? " pitch-player-substitution-source" : ""}`;
+    if (!player) return card;
+    card.dataset.playerId = String(player.fpl_player_id);
+    const shirt = document.createElement("span");
+    shirt.className = "pitch-shirt";
+    const kitColors = ["#e5212b", "#f7f7f7", "#1746a2", "#f5cf24", "#582c83", "#1f8d5c", "#f47621", "#292f36"];
+    const team = player.team?.short_name ?? player.team?.name ?? "FPL";
+    const teamHash = [...team].reduce((hash, character) => hash + character.charCodeAt(0), 0);
+    shirt.style.background = `repeating-linear-gradient(90deg, ${kitColors[teamHash % kitColors.length]} 0 8px, ${kitColors[(teamHash + 3) % kitColors.length]} 8px 15px)`;
+    shirt.textContent = player.element_type === 1 ? "GK" : positionLabel(player.element_type);
+    const name = document.createElement("strong");
+    name.textContent = player.web_name;
+    const role = player.fpl_player_id === lineupCaptainId ? "C"
+      : player.fpl_player_id === lineupViceCaptainId ? "VC"
+      : substitutionOutgoingId === player.fpl_player_id ? "Out"
+      : "";
+    const meta = document.createElement("small");
+    meta.textContent = `${role ? `${role} · ` : ""}${team} · £${player.price_m.toFixed(1)}m`;
+    card.setAttribute("aria-label", `${player.web_name}, ${positionLabel(player.element_type)}, ${team}${role ? `, ${role}` : ""}`);
+    card.append(shirt, name, meta);
+    return card;
+  };
+
+  const updateLineupActions = () => {
+    const selected = transferLabSquad?.find(slot => slot.player?.fpl_player_id === selectedLineupPlayerId)?.player;
+    const isStarter = selectedLineupPlayerId !== null && transferLabStartingIds.includes(selectedLineupPlayerId);
+    const captainButton = document.getElementById("lineup-captain");
+    const viceButton = document.getElementById("lineup-vice-captain");
+    const substituteButton = document.getElementById("lineup-substitute");
+    const transferButton = document.getElementById("lineup-transfer");
+    if (captainButton instanceof HTMLButtonElement) {
+      captainButton.disabled = !isStarter;
+      captainButton.textContent = selectedLineupPlayerId === lineupCaptainId ? "Captain" : "Make captain";
+    }
+    if (viceButton instanceof HTMLButtonElement) {
+      viceButton.disabled = !isStarter || selectedLineupPlayerId === lineupCaptainId;
+      viceButton.textContent = selectedLineupPlayerId === lineupViceCaptainId ? "Vice-captain" : "Make vice-captain";
+    }
+    if (substituteButton instanceof HTMLButtonElement) {
+      substituteButton.disabled = !selected;
+      substituteButton.textContent = substitutionOutgoingId === null ? "Substitute" : "Cancel substitution";
+    }
+    if (transferButton instanceof HTMLButtonElement) transferButton.disabled = !selected;
+  };
+
+  const selectLineupPlayer = (playerId: number) => {
+    const slot = transferLabSquad?.find(item => item.player?.fpl_player_id === playerId);
+    if (!slot?.player) return;
+    selectedLineupPlayerId = playerId;
+    setText("transfer-lab-selected", slot.player.web_name);
+    setText("transfer-lab-selected-meta", `${positionLabel(slot.player.element_type)} · ${slot.player.team?.short_name ?? "—"} · £${slot.player.price_m.toFixed(1)}m`);
+    renderTransferPitch();
+    updateLineupActions();
+  };
+
+  const handleTransferPitchClick = (playerId: number) => {
+    if (substitutionOutgoingId !== null && transferLabBenchIds.includes(playerId)) {
+      const outgoing = transferLabSquad?.find(slot => slot.player?.fpl_player_id === substitutionOutgoingId)?.player;
+      const incoming = transferLabSquad?.find(slot => slot.player?.fpl_player_id === playerId)?.player;
+      if (!outgoing || !incoming || outgoing.element_type !== incoming.element_type) {
+        setText("transfer-lab-result", "Choose a substitute in the same position to keep the formation valid.");
+        return;
+      }
+      transferLabStartingIds = transferLabStartingIds.map(id => id === substitutionOutgoingId ? playerId : id);
+      transferLabBenchIds = transferLabBenchIds.map(id => id === playerId ? substitutionOutgoingId! : id);
+      if (lineupCaptainId === substitutionOutgoingId) lineupCaptainId = playerId;
+      if (lineupViceCaptainId === substitutionOutgoingId) lineupViceCaptainId = playerId;
+      substitutionOutgoingId = null;
+      selectLineupPlayer(playerId);
+      setText("transfer-lab-result", `${incoming.web_name} replaces ${outgoing.web_name} in the starting XI.`);
+      return;
+    }
+    selectLineupPlayer(playerId);
+  };
+
+  const setLineupRole = (role: "captain" | "vice") => {
+    if (selectedLineupPlayerId === null || !transferLabStartingIds.includes(selectedLineupPlayerId)) return;
+    if (role === "vice" && selectedLineupPlayerId === lineupCaptainId) return;
+    if (role === "captain") {
+      if (lineupViceCaptainId === selectedLineupPlayerId) lineupViceCaptainId = lineupCaptainId;
+      lineupCaptainId = selectedLineupPlayerId;
+    } else {
+      if (lineupCaptainId === selectedLineupPlayerId) lineupCaptainId = lineupViceCaptainId;
+      lineupViceCaptainId = selectedLineupPlayerId;
+    }
+    renderTransferPitch();
+    updateLineupActions();
+  };
+
+  const startLineupSubstitution = () => {
+    if (substitutionOutgoingId !== null) {
+      substitutionOutgoingId = null;
+      renderTransferPitch();
+      updateLineupActions();
+      return;
+    }
+    if (selectedLineupPlayerId === null || !transferLabStartingIds.includes(selectedLineupPlayerId)) {
+      setText("transfer-lab-result", "Select a starting player before choosing a substitute.");
+      return;
+    }
+    substitutionOutgoingId = selectedLineupPlayerId;
+    setText("transfer-lab-result", "Choose a same-position player from the substitutes row.");
+    renderTransferPitch();
+    updateLineupActions();
+  };
+
+  const beginTransferSelection = async () => {
+    const outgoing = transferLabSquad?.find(slot => slot.player?.fpl_player_id === selectedLineupPlayerId)?.player;
     const incoming = document.getElementById("transfer-lab-in");
     if (!(incoming instanceof HTMLSelectElement)) return;
+    if (!outgoing) return;
+    selectedTransferOutId = outgoing.fpl_player_id;
+    const form = document.getElementById("transfer-lab-form");
+    if (form instanceof HTMLFormElement) form.hidden = false;
+    incoming.disabled = false;
+    incoming.disabled = true;
+    incoming.replaceChildren(new Option("Loading players…", ""));
+    setText("transfer-lab-result", "Loading same-position players…");
+    try {
+      const position = ["", "goalkeeper", "defender", "midfielder", "forward"][outgoing.element_type];
+      const directory = playerDirectorySchema.safeParse(await callMcpTool("list_players", {
+        position,
+        availability_filter: "all",
+        sort_by: "points",
+        page: 1,
+        page_size: 100
+      }));
+      if (!directory.success) throw new Error("The replacement player list returned an unexpected response.");
+      transferLabCandidates = directory.data.players;
+    } catch (error) {
+      setText("transfer-lab-result", error instanceof Error ? error.message : "Unable to load replacement players.");
+      return;
+    }
     incoming.disabled = false;
     incoming.replaceChildren(new Option("Choose a same-position player", ""));
-    const position = positionLabel(squadPlayer.element_type);
     const currentIds = new Set((transferLabSquad ?? []).map(slot => slot.player?.fpl_player_id));
-    for (const player of transferLabCandidates.filter(candidate => candidate.position === (position === "G" ? "Goalkeeper" : position === "D" ? "Defender" : position === "M" ? "Midfielder" : "Forward") && !currentIds.has(candidate.id))) {
+    for (const player of transferLabCandidates.filter(candidate => !currentIds.has(candidate.id))) {
       incoming.append(new Option(`${player.name} · ${player.team} · £${player.price_m.toFixed(1)}m`, String(player.id)));
     }
+    setText("transfer-lab-result", `Choose a replacement for ${outgoing.web_name}.`);
   };
 
   const testTransfer = async () => {
@@ -3290,6 +3544,7 @@ ${pageMarkup.performance}
       const outgoingSlot = transferLabSquad?.find(slot => slot.player?.fpl_player_id === selectedTransferOutId);
       const incomingPlayer = transferLabCandidates.find(player => player.id === Number(incoming.value));
       if (!outgoingSlot?.player || !incomingPlayer) throw new Error("Select a valid player from your simulated squad.");
+      const bankBeforeTransfer = transferLabBank;
       const sellingPrice = Number(outgoingSlot.selling_price_tenths ?? Math.round(outgoingSlot.player.price_m * 10)) / 10;
       const newBank = Math.round((transferLabBank + sellingPrice - incomingPlayer.price_m) * 10) / 10;
       if (newBank < -0.001) throw new Error(`This move is £${Math.abs(newBank).toFixed(1)}m over your simulated bank.`);
@@ -3317,10 +3572,16 @@ ${pageMarkup.performance}
       transferLabSquad = (transferLabSquad ?? []).map(slot => slot.player?.fpl_player_id === selectedTransferOutId
         ? { ...slot, player: simulatedPlayer, selling_price_tenths: Math.round(incomingPlayer.price_m * 10) }
         : slot);
+      transferLabStartingIds = transferLabStartingIds.map(id => id === outgoingId ? incomingPlayer.id : id);
+      transferLabBenchIds = transferLabBenchIds.map(id => id === outgoingId ? incomingPlayer.id : id);
+      if (lineupCaptainId === outgoingId) lineupCaptainId = incomingPlayer.id;
+      if (lineupViceCaptainId === outgoingId) lineupViceCaptainId = incomingPlayer.id;
       transferLabBank = newBank;
       transferLabTransfers += 1;
+      selectedLineupPlayerId = incomingPlayer.id;
       selectedTransferOutId = incomingPlayer.id;
-      renderTransferPitch(transferLabSquad);
+      renderTransferPitch();
+      updateLineupActions();
       const bankInput = document.getElementById("transfer-lab-bank");
       if (bankInput instanceof HTMLInputElement) bankInput.value = transferLabBank.toFixed(1);
       const data = z.object({
@@ -3335,7 +3596,7 @@ ${pageMarkup.performance}
       }).passthrough().safeParse(await callMcpTool("analyse_transfer", {
         transfer_out_id: outgoingId,
         transfer_in_id: Number(incoming.value),
-        bank_m: transferLabBank
+        bank_m: bankBeforeTransfer
       }));
       if (!data.success) throw new Error("The transfer analysis returned an unexpected response.");
       const analysis = data.data;
@@ -3356,7 +3617,7 @@ ${pageMarkup.performance}
       link.rel = "noreferrer";
       link.textContent = "Open FPL transfers ↗";
       const state = document.createElement("p");
-      state.textContent = `Simulated bank: £${transferLabBank.toFixed(1)}m · ${transferLabTransfers} transfer${transferLabTransfers === 1 ? "" : "s"} staged · chip: ${transferLabChip === "none" ? "none" : transferLabChip}.`;
+      state.textContent = `Simulated bank: £${transferLabBank.toFixed(1)}m · ${transferLabTransfers} transfer${transferLabTransfers === 1 ? "" : "s"} staged.`;
       result.append(heading, summary, budget, state, caveat, link);
     } catch (error) {
       result.textContent = error instanceof Error ? error.message : "Unable to test this transfer.";
@@ -3364,36 +3625,75 @@ ${pageMarkup.performance}
   };
 
   const exportTransferPlan = () => {
-    if (!transferLabSquad) return;
+    const squad = transferLabSquad;
+    if (!squad) return;
     const canvas = document.createElement("canvas");
     canvas.width = 1200;
-    canvas.height = 760;
+    canvas.height = 920;
     const context = canvas.getContext("2d");
-    if (!context) return;
+    if (!context) {
+      setText("transfer-lab-result", "Your browser could not create the lineup image.");
+      return;
+    }
     context.fillStyle = "#081522";
     context.fillRect(0, 0, canvas.width, canvas.height);
     context.fillStyle = "#d4f36a";
     context.font = "800 34px system-ui";
-    context.fillText("FPL CORTEX · TRANSFER LAB", 58, 72);
+    context.fillText("FPL CORTEX · LINEUP", 48, 58);
     context.fillStyle = "#eef4f8";
     context.font = "600 20px system-ui";
-    context.fillText(`Bank £${transferLabBank.toFixed(1)}m · ${transferLabTransfers} staged transfer${transferLabTransfers === 1 ? "" : "s"} · Chip: ${transferLabChip}`, 58, 112);
+    context.fillText(`Bank £${transferLabBank.toFixed(1)}m · ${transferLabTransfers} staged transfer${transferLabTransfers === 1 ? "" : "s"}`, 48, 94);
+    const pitchX = 48;
+    const pitchY = 124;
+    const pitchWidth = 1104;
+    const pitchHeight = 650;
+    context.fillStyle = "#1b633e";
+    context.fillRect(pitchX, pitchY, pitchWidth, pitchHeight);
+    context.strokeStyle = "rgba(255,255,255,.35)";
+    context.lineWidth = 2;
+    context.strokeRect(pitchX + 12, pitchY + 12, pitchWidth - 24, pitchHeight - 24);
+    context.beginPath();
+    context.moveTo(pitchX + 12, pitchY + pitchHeight / 2);
+    context.lineTo(pitchX + pitchWidth - 12, pitchY + pitchHeight / 2);
+    context.stroke();
+    const findPlayer = (id: number) => squad.find(slot => slot.player?.fpl_player_id === id)?.player;
+    const rows: Array<[string, number[]]> = [
+      ["Forwards", transferLabStartingIds.filter(id => findPlayer(id)?.element_type === 4)],
+      ["Midfielders", transferLabStartingIds.filter(id => findPlayer(id)?.element_type === 3)],
+      ["Defenders", transferLabStartingIds.filter(id => findPlayer(id)?.element_type === 2)],
+      ["Goalkeeper", transferLabStartingIds.filter(id => findPlayer(id)?.element_type === 1)]
+    ];
+    const drawPlayer = (id: number, x: number, y: number) => {
+      const player = findPlayer(id);
+      if (!player || !context) return;
+      const team = player.team?.short_name ?? player.team?.name ?? "FPL";
+      const colors = ["#e5212b", "#f7f7f7", "#1746a2", "#f5cf24", "#582c83", "#1f8d5c", "#f47621", "#292f36"];
+      const hash = [...team].reduce((sum, character) => sum + character.charCodeAt(0), 0);
+      context.fillStyle = colors[hash % colors.length];
+      context.fillRect(x - 19, y - 22, 38, 38);
+      context.fillStyle = "#fff";
+      context.font = "700 11px system-ui";
+      context.textAlign = "center";
+      context.fillText(player.web_name.slice(0, 16), x, y + 32);
+      const role = id === lineupCaptainId ? "C" : id === lineupViceCaptainId ? "VC" : "";
+      if (role) context.fillText(role, x, y - 28);
+      context.textAlign = "start";
+    };
+    rows.forEach(([label, ids], index) => {
+      const y = pitchY + 82 + index * 165;
+      context.fillStyle = "rgba(255,255,255,.75)";
+      context.font = "700 13px system-ui";
+      context.fillText(label.toUpperCase(), pitchX + 24, y - 38);
+      const gap = pitchWidth / (ids.length + 1);
+      ids.forEach((id, playerIndex) => drawPlayer(id, pitchX + gap * (playerIndex + 1), y));
+    });
+    context.fillStyle = "#eef4f8";
     context.font = "700 18px system-ui";
-    let y = 170;
-    const groups: Array<[number, string]> = [[1, "Goalkeepers"], [2, "Defenders"], [3, "Midfielders"], [4, "Forwards"]];
-    for (const [position, label] of groups) {
-      context.fillStyle = "#8fc9ff";
-      context.fillText(label, 58, y);
-      y += 30;
-      context.fillStyle = "#eef4f8";
-      context.font = "500 17px system-ui";
-      const players = transferLabSquad.filter(slot => slot.player?.element_type === position);
-      context.fillText(players.map(slot => `${slot.player.web_name} (£${Number(slot.player.price_m).toFixed(1)}m)`).join("   ·   ") || "—", 78, y);
-      y += 62;
-      context.font = "700 18px system-ui";
-    }
+    context.fillText("SUBSTITUTES", 48, 812);
+    context.font = "500 15px system-ui";
+    context.fillText(transferLabBenchIds.map(id => findPlayer(id)?.web_name ?? "").filter(Boolean).join("   ·   "), 48, 842);
     const link = document.createElement("a");
-    link.download = "fpl-cortex-transfer-plan.png";
+    link.download = "fpl-cortex-lineup.png";
     link.href = canvas.toDataURL("image/png");
     link.click();
   };

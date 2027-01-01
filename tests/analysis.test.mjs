@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { availabilityProbability, chooseStartingXI, selectSquadComparison, selectionScore, sellingPriceTenths } from "../src/fpl/analysis.ts";
+import { availabilityProbability, chooseStartingXI, selectSquadComparison, selectionScore, sellingPriceTenths, setPieceRating } from "../src/fpl/analysis.ts";
 import { selectLinkedManager } from "../src/fpl/ownership.ts";
 import { FplApiError, fplGet } from "../src/fpl/api.ts";
 import { loadPicksWithFallback } from "../src/fpl/picks.ts";
@@ -99,6 +99,22 @@ test("selling price keeps the full loss and only half of a rounded-down gain", (
   assert.equal(sellingPriceTenths(75, 82), 78);
   assert.equal(sellingPriceTenths(75, 72), 72);
   assert.equal(sellingPriceTenths(75, 75), 75);
+});
+
+test("set-piece rating weights the published order and explains assigned roles", () => {
+  assert.deepEqual(setPieceRating({
+    penalties_order: 1,
+    corners_and_indirect_freekicks_order: 2,
+    direct_freekicks_order: 3
+  }), {
+    score: 6.3,
+    roles: "Penalties 1st · Corners / indirect free kicks 2nd · Direct free kicks 3rd"
+  });
+  assert.deepEqual(setPieceRating({
+    penalties_order: null,
+    corners_and_indirect_freekicks_order: null,
+    direct_freekicks_order: null
+  }), { score: 0, roles: "No set-piece duties published" });
 });
 
 test("manager selection only accepts a team in the authenticated user's linked-manager set", () => {

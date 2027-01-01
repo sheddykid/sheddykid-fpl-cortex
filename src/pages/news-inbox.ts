@@ -1,2 +1,19 @@
-// Mail-style inbox for official FPL availability and allowlisted journalist reports.
-export const newsInboxPage = "<section id=\"page-view-news-inbox\" class=\"page-view\" hidden>\n  <section class=\"content-card\">\n    <div class=\"card-heading\"><div><p class=\"eyebrow\">PLAYER NEWS</p><h3>News inbox</h3></div><span id=\"news-inbox-count\" class=\"muted small\">— items</span></div>\n    <p class=\"muted\">Unread player updates and reports from selected football journalists. Open an item to read the short summary and mark it as read.</p>\n    <div class=\"news-inbox-toolbar\"><label for=\"news-inbox-filter\">Show</label><select id=\"news-inbox-filter\"><option value=\"all\">Squad + watchlist + journalists</option><option value=\"urgent\">Urgent player news</option><option value=\"owned\">My squad</option><option value=\"watchlist\">Pinned watchlist</option></select><button id=\"news-inbox-refresh\" class=\"button button-primary button-small\" type=\"button\">Refresh news</button></div>\n    <p id=\"news-inbox-updated\" class=\"table-note\">Waiting for latest feed…</p>\n    <div id=\"news-inbox-change-summary\" class=\"news-change-list\"><p class=\"news-change-empty\">Waiting for player updates…</p></div>\n  </section>\n</section>";
+export const newsInboxPage = `
+  <section id="page-view-news-inbox" class="page-view" hidden>
+    <section class="content-card">
+      <div class="card-heading"><div><p class="eyebrow">PLAYER NEWS</p><h3>News inbox</h3></div><span id="news-inbox-count" class="muted small">— items</span></div>
+      <div class="news-inbox-toolbar">
+        <label for="news-inbox-filter">Show</label>
+        <select id="news-inbox-filter">
+          <option value="all">Squad + watchlist + journalists</option>
+          <option value="urgent">Urgent player news</option>
+          <option value="owned">My squad</option>
+          <option value="watchlist">Pinned watchlist</option>
+        </select>
+        <button id="news-inbox-refresh" class="button button-primary button-small" type="button">Refresh news</button>
+      </div>
+      <p id="news-inbox-updated" class="table-note">Waiting for latest feed…</p>
+      <div id="news-inbox-change-summary" class="news-change-list"><p class="news-change-empty">Waiting for player updates…</p></div>
+    </section>
+  </section>
+`;

@@ -3,7 +3,7 @@ import { metric } from "@vercel/functions";
 import { z } from "zod";
 import { authenticateBearer, SupabaseAuthServiceError } from "../src/fpl/auth.js";
 import { getDb, checked, SupabaseConfigurationError } from "../src/fpl/db.js";
-import { availabilityProbability, chooseStartingXI, selectSquadComparison, selectionScore, sellingPriceTenths } from "../src/fpl/analysis.js";
+import { availabilityProbability, chooseStartingXI, selectSquadComparison, selectionScore, sellingPriceTenths, setPieceRating } from "../src/fpl/analysis.js";
 import { selectLinkedManager } from "../src/fpl/ownership.js";
 import { fplGet as get } from "../src/fpl/api.js";
 import { applyTransfersToPicks, loadPicksWithFallback } from "../src/fpl/picks.js";
@@ -100,7 +100,6 @@ const playerCard = (p:Player,b:Bootstrap) => ({
   status:p.status,chance_of_playing_next_round:p.chance_of_playing_next_round,news:p.news,
   yellow_cards:p.yellow_cards,red_cards:p.red_cards
 });
-
 const common = z.object({
   player_id:z.number().int().positive().optional(),
   player_ids:z.array(z.number().int().positive()).min(1).max(20).optional(),
@@ -471,42 +470,69 @@ async function getRecommendationPerformance(userId: string, teamId: number) {
       ? evaluatedSnapshots.filter((snapshot: any) => snapshot.captain_hit === true).length / evaluatedSnapshots.length * 100
       : null
   };
-  const historicalTransferReviews: any[] = [];
   const transferRuns = await checked<any[]>(db.from("decision_runs")
     .select("id,gameweek,generated_at,summary,decisions(id,rank_order,action,recommendation,subject_player_season_id,target_player_season_id)")
     .eq("manager_season_id", managerSeason.id).eq("decision_type", "transfer")
     .order("generated_at", { ascending: false }).limit(100));
-  for (const gameweek of [18]) {
-    const event = bootstrap.events.find((item: any) => Number(item.id) === gameweek);
-    if (!event?.finished) continue;
-    const candidates = transferRuns.filter(run => Number(run.gameweek) === gameweek
-      && (!event.deadline_time || new Date(run.generated_at).getTime() < new Date(event.deadline_time).getTime())
-      && Array.isArray(run.decisions) && run.decisions.length > 0);
-    const selectedRun = candidates.sort((left, right) => new Date(right.generated_at).getTime() - new Date(left.generated_at).getTime())[0];
-    if (!selectedRun) continue;
-    const selectedDecisions = selectedRun.decisions.slice().sort((left: any, right: any) => Number(left.rank_order) - Number(right.rank_order));
-    const historicalPlayerSeasonIds = [...new Set(selectedDecisions.flatMap((decision: any) => [decision.subject_player_season_id, decision.target_player_season_id].filter(Boolean)))];
-    const historicalStats = historicalPlayerSeasonIds.length
-      ? await checked<any[]>(db.from("player_gameweek_stats").select("player_season_id,gameweek,points,minutes").in("player_season_id", historicalPlayerSeasonIds).eq("gameweek", gameweek))
-      : [];
-    const historicalStatMap = new Map(historicalStats.map(row => [String(row.player_season_id), row]));
-    const actualTransfers = await checked<any[]>(db.from("manager_transfers").select("player_out_season_id,player_in_season_id").eq("manager_season_id", managerSeason.id).eq("gameweek", gameweek));
-    const actualTransferKeys = new Set(actualTransfers.map(row => String(row.player_out_season_id) + ":" + String(row.player_in_season_id)));
+  const selectedTransferRuns = bootstrap.events
+    .filter((event: any) => event.finished && event.deadline_time)
+    .map((event: any) => {
+      const gameweek = Number(event.id);
+      const deadline = new Date(event.deadline_time).getTime();
+      const candidates = transferRuns.filter(run => Number(run.gameweek) === gameweek
+        && new Date(run.generated_at).getTime() < deadline
+        && Array.isArray(run.decisions) && run.decisions.length > 0);
+      const selectedRun = candidates.sort((left, right) => new Date(right.generated_at).getTime() - new Date(left.generated_at).getTime())[0];
+      return selectedRun ? { gameweek, run: selectedRun } : null;
+    })
+    .filter((entry: any): entry is { gameweek: number; run: any } => entry !== null);
+  const transferReviewGameweeks = selectedTransferRuns.map(entry => entry.gameweek);
+  const transferReviewPlayerIds = [...new Set(selectedTransferRuns.flatMap(entry => entry.run.decisions
+    .flatMap((decision: any) => [decision.subject_player_season_id, decision.target_player_season_id].filter(Boolean))))];
+  const [transferStats, actualTransfers] = transferReviewGameweeks.length
+    ? await Promise.all([
+      transferReviewPlayerIds.length
+        ? checked<any[]>(db.from("player_gameweek_stats").select("player_season_id,gameweek,points,minutes")
+          .in("player_season_id", transferReviewPlayerIds).in("gameweek", transferReviewGameweeks))
+        : Promise.resolve([]),
+      checked<any[]>(db.from("manager_transfers").select("gameweek,player_out_season_id,player_in_season_id")
+        .eq("manager_season_id", managerSeason.id).in("gameweek", transferReviewGameweeks))
+    ])
+    : [[], []];
+  const transferStatMap = new Map(transferStats.map(row => [
+    String(row.player_season_id) + ":" + Number(row.gameweek),
+    row
+  ]));
+  const actualTransferKeys = new Set(actualTransfers.map(row =>
+    Number(row.gameweek) + ":" + String(row.player_out_season_id) + ":" + String(row.player_in_season_id)
+  ));
+  const historicalTransferReviews = selectedTransferRuns.map(({ gameweek, run }) => {
+    const selectedDecisions = run.decisions.slice().sort((left: any, right: any) => Number(left.rank_order) - Number(right.rank_order));
     const recommendations = selectedDecisions.map((decision: any) => {
       const payload = decision.recommendation ?? {};
-      const incomingStat = decision.target_player_season_id ? historicalStatMap.get(String(decision.target_player_season_id)) : null;
-      const outgoingStat = decision.subject_player_season_id ? historicalStatMap.get(String(decision.subject_player_season_id)) : null;
+      const incomingStat = decision.target_player_season_id
+        ? transferStatMap.get(String(decision.target_player_season_id) + ":" + gameweek)
+        : null;
+      const outgoingStat = decision.subject_player_season_id
+        ? transferStatMap.get(String(decision.subject_player_season_id) + ":" + gameweek)
+        : null;
       return {
-        rank: Number(decision.rank_order), incoming_name: payload.incoming?.name ?? "Unknown", outgoing_name: payload.outgoing?.name ?? "Unknown",
+        rank: Number(decision.rank_order), incoming_name: payload.incoming?.name ?? "—", outgoing_name: payload.outgoing?.name ?? "—",
         incoming_points: incomingStat ? Number(incomingStat.points ?? 0) : null, outgoing_points: outgoingStat ? Number(outgoingStat.points ?? 0) : null,
         incoming_minutes: incomingStat ? Number(incomingStat.minutes ?? 0) : null, outgoing_minutes: outgoingStat ? Number(outgoingStat.minutes ?? 0) : null,
         points_difference: incomingStat && outgoingStat ? Number(incomingStat.points ?? 0) - Number(outgoingStat.points ?? 0) : null,
-        actually_made: actualTransferKeys.has(String(decision.subject_player_season_id) + ":" + String(decision.target_player_season_id))
+        actually_made: actualTransferKeys.has(gameweek + ":" + String(decision.subject_player_season_id) + ":" + String(decision.target_player_season_id))
       };
     });
-    historicalTransferReviews.push({ gameweek, generated_at: selectedRun.generated_at, summary: selectedRun.summary, recommendations,
-      evaluated: recommendations.length > 0 && recommendations.every((item: any) => item.incoming_points !== null && item.outgoing_points !== null) });
-  }
+    return {
+      gameweek,
+      generated_at: run.generated_at,
+      summary: run.summary,
+      recommendations,
+      evaluated: recommendations.length > 0 && recommendations.every((item: any) =>
+        item.incoming_points !== null && item.outgoing_points !== null)
+    };
+  });
   return { team_id: teamId, snapshots, tracked_gameweeks: snapshots.length, accuracy, historical_transfer_reviews: historicalTransferReviews };
 }
 
@@ -701,7 +727,41 @@ async function execute(name:string,a:any,userId?:string) {
       const total = filtered.length;
       const totalPages = Math.max(1, Math.ceil(total / pageSize));
       const page = Math.min(requestedPage, totalPages);
-      const players = filtered.slice((page - 1) * pageSize, page * pageSize).map(player => ({
+      const pagePlayers = filtered.slice((page - 1) * pageSize, page * pageSize);
+      const defconPoints = new Map<number, number>();
+      if (pagePlayers.length) {
+        const db = getDb();
+        const season = await checked<any>(db.from("seasons").select("id").eq("is_current", true).limit(1).maybeSingle());
+        if (season?.id) {
+          const playerSeasons = await checked<any[]>(db.from("player_seasons")
+            .select("id,fpl_player_id,element_type")
+            .eq("season_id", season.id)
+            .in("fpl_player_id", pagePlayers.map(player => player.id)));
+          const playerSeasonById = new Map(playerSeasons.map(row => [
+            String(row.id),
+            { fplPlayerId: Number(row.fpl_player_id), position: Number(row.element_type) }
+          ]));
+          for (const playerSeason of playerSeasons) defconPoints.set(Number(playerSeason.fpl_player_id), 0);
+          if (playerSeasons.length) {
+            const stats = await checked<any[]>(db.from("player_gameweek_stats")
+              .select("player_season_id,minutes,source_payload")
+              .in("player_season_id", playerSeasons.map(row => row.id)));
+            for (const row of stats) {
+              const playerSeason = playerSeasonById.get(String(row.player_season_id));
+              if (!playerSeason || (playerSeason.position !== 2 && playerSeason.position !== 3) || Number(row.minutes) <= 0) continue;
+              const payload = row.source_payload ?? {};
+              const contributions = num(payload.clearances_blocks_interceptions)
+                + num(payload.recoveries)
+                + num(payload.tackles);
+              const threshold = playerSeason.position === 2 ? 10 : 12;
+              if (contributions >= threshold) {
+                defconPoints.set(playerSeason.fplPlayerId, (defconPoints.get(playerSeason.fplPlayerId) ?? 0) + 2);
+              }
+            }
+          }
+        }
+      }
+      const players = pagePlayers.map(player => ({
         ...playerCard(player, b),
         player_id: player.id,
         team_id: player.team,
@@ -714,7 +774,10 @@ async function execute(name:string,a:any,userId?:string) {
         availability_probability: availabilityProbability(player),
         penalties_order: player.penalties_order,
         corners_and_indirect_freekicks_order: player.corners_and_indirect_freekicks_order,
-        direct_freekicks_order: player.direct_freekicks_order
+        direct_freekicks_order: player.direct_freekicks_order,
+        defcon_points: player.element_type === 1 || player.element_type === 4
+          ? 0
+          : defconPoints.get(player.id) ?? null
       }));
       return {
         players,
@@ -759,23 +822,21 @@ async function execute(name:string,a:any,userId?:string) {
       // defenders: 10 contributions; midfielders: 12 contributions.
       // Each match is calculated from clearances/blocks/interceptions + recoveries + tackles.
       const defconThreshold=target.element_type===2?10:target.element_type===3?12:null;
-      let defconMatches:number|null=null;
+      let defconMatches=0;
       if(defconThreshold!==null){
         const playedRounds=history.filter((row:any)=>num(row.minutes)>0&&Number.isSafeInteger(Number(row.round)))
           .map((row:any)=>Number(row.round));
         if(playedRounds.length){
           const appearances=await Promise.all(playedRounds.map(async(round:number)=>{
-            try{
-              const live=await get<any>(`event/${round}/live/`);
-              const stats=live.elements?.find((item:any)=>Number(item.id)===target.id)?.stats??{};
-              const contributions=num(stats.clearances_blocks_interceptions)+num(stats.recoveries)+num(stats.tackles);
-              return contributions>=defconThreshold;
-            }catch{return null;}
+            const live=await get<any>(`event/${round}/live/`);
+            const stats=live.elements?.find((item:any)=>Number(item.id)===target.id)?.stats??{};
+            const contributions=num(stats.clearances_blocks_interceptions)+num(stats.recoveries)+num(stats.tackles);
+            return contributions>=defconThreshold;
           }));
-          const known=appearances.filter((value:boolean|null):value is boolean=>value!==null);
-          if(known.length)defconMatches=known.filter(Boolean).length;
+          defconMatches=appearances.filter(Boolean).length;
         }
       }
+      const setPieces=setPieceRating(target);
       const recentMinutes=recent.reduce((sum:number,row:any)=>sum+num(row.minutes),0);
       const previousMinutes=previous.reduce((sum:number,row:any)=>sum+num(row.minutes),0);
       const returned=target.status==="a" && previousMinutes<=90 && recentMinutes>=90 && recentMinutes>previousMinutes;
@@ -787,7 +848,7 @@ async function execute(name:string,a:any,userId?:string) {
       return { player:playerCard(target,b), rating:owned?null:Math.round(targetScore*10)/10, rating_out_of:10, already_in_squad:owned,
         comparison:{position:pos(target.element_type),club_limit_reached:clubLimitReached,club_players_owned:squad.players.filter((player: Player)=>player.team===target.team).length,peer_pool_size:peers.length,squad_position_count:samePositionSquad.length,weakest_current_player:weakest?playerCard(weakest,b):null,weakest_current_player_score:weakest?Math.round(score(weakest)*10)/10:null,compared_player:incumbent?playerCard(incumbent,b):null,compared_player_score:currentScore===null?null:Math.round(currentScore*10)/10,selected_player_id:incumbent?.id??null,score_difference:scoreDifference===null?null:Math.round(scoreDifference*100)/100,verdict},
         metric_breakdown:metrics.map(m=>({metric:m[0],percentile:Math.round(pct(target,m[0],m[2])),weight:m[1]})),similar_players:similar,
-        injury_return_signal:{returned_from_injury:returned,recent_minutes:recentMinutes,previous_five_minutes:previousMinutes,availability_probability:availabilityProbability(target)},defcon_matches:defconMatches,defcon_threshold:defconThreshold,
+        injury_return_signal:{returned_from_injury:returned,recent_minutes:recentMinutes,previous_five_minutes:previousMinutes,availability_probability:availabilityProbability(target)},defcon_matches:defconMatches,defcon_threshold:defconThreshold,defcon_points:defconMatches*2,set_piece_score:setPieces.score,set_piece_roles:setPieces.roles,
         gameweek:squad.event,squad_gameweek:squad.squadGameweek,methodology:"Weighted same-position percentile composite using 25 official FPL season, underlying, defensive, discipline and availability indicators. This is a relative scouting score, not a points forecast." };
     }
     case "get_player_analysis": {

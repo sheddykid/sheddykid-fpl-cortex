@@ -35,6 +35,39 @@ export function sellingPriceTenths(purchasePrice: number, currentPrice: number):
     : currentPrice;
 }
 
+export type SetPieceOrders = {
+  penalties_order: number | null;
+  corners_and_indirect_freekicks_order: number | null;
+  direct_freekicks_order: number | null;
+};
+
+export function setPieceRating(player: SetPieceOrders): { score: number; roles: string } {
+  const orderScore = (order: number | null, weight: number) => order === null || order < 1
+    ? 0
+    : order === 1 ? weight : order === 2 ? weight / 2 : weight / 4;
+  const ordinal = (order: number) => {
+    const teen = order % 100;
+    const suffix = teen >= 11 && teen <= 13 ? "th"
+      : order % 10 === 1 ? "st"
+      : order % 10 === 2 ? "nd"
+      : order % 10 === 3 ? "rd"
+      : "th";
+    return `${order}${suffix}`;
+  };
+  const roles = [
+    player.penalties_order ? `Penalties ${ordinal(player.penalties_order)}` : "",
+    player.corners_and_indirect_freekicks_order ? `Corners / indirect free kicks ${ordinal(player.corners_and_indirect_freekicks_order)}` : "",
+    player.direct_freekicks_order ? `Direct free kicks ${ordinal(player.direct_freekicks_order)}` : ""
+  ].filter(Boolean);
+  const score = orderScore(player.penalties_order, 4)
+    + orderScore(player.corners_and_indirect_freekicks_order, 3)
+    + orderScore(player.direct_freekicks_order, 3);
+  return {
+    score: Math.round(score * 10) / 10,
+    roles: roles.length ? roles.join(" · ") : "No set-piece duties published"
+  };
+}
+
 export function chooseStartingXI<T extends ScoringPlayer>(
   players: T[],
   scorePlayer: (player: T) => number = selectionScore

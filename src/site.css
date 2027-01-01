@@ -365,6 +365,7 @@ a {
   position: sticky;
   top: 0;
   display: flex;
+  overflow: hidden;
   height: calc(100vh - 70px);
   flex-direction: column;
   padding: 28px 15px 18px;
@@ -405,6 +406,7 @@ a {
 }
 
 .sidebar-tools {
+  flex: 0 0 auto;
   display: grid;
   gap: 8px;
   margin-top: auto;
@@ -417,7 +419,11 @@ a {
 }
 
 .sidebar nav {
+  flex: 1 1 auto;
   display: grid;
+  min-height: 0;
+  overflow-y: auto;
+  align-content: start;
   gap: 4px;
 }
 
@@ -735,6 +741,7 @@ a {
 .player-profile-stats > div { display: grid; gap: 4px; padding: 11px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface-soft); }
 .player-profile-stats span { color: var(--muted); font-size: 9px; font-weight: 750; text-transform: uppercase; }
 .player-profile-stats strong { color: var(--strong); font-size: 14px; }
+.player-profile-stat-detail { color: var(--muted); font-size: 10px; line-height: 1.35; }
 .player-profile-analysis { margin-top: 12px; padding: 14px 16px; border-left: 3px solid var(--accent); border-radius: 0 10px 10px 0; background: var(--surface-soft); }
 .player-profile-analysis .eyebrow { margin-bottom: 5px; }
 .player-profile-analysis p { margin: 4px 0; }
@@ -999,11 +1006,16 @@ a {
   align-items: start;
 }
 
+.transfer-lab-controls {
+  position: sticky;
+  top: 18px;
+}
+
 .transfer-pitch {
   display: grid;
-  gap: 12px;
-  min-height: 520px;
-  padding: 22px 16px;
+  gap: 6px;
+  min-height: 690px;
+  padding: 22px 16px 16px;
   border: 1px solid rgb(212 243 106 / 28%);
   border-radius: 14px;
   background:
@@ -1017,20 +1029,50 @@ a {
 .pitch-row {
   display: flex;
   position: relative;
-  min-height: 104px;
+  min-height: 118px;
   align-items: center;
   justify-content: center;
   gap: clamp(8px, 2vw, 22px);
 }
 
+.pitch-bench-row {
+  min-height: 112px;
+  margin-top: 6px;
+  border-top: 1px dashed rgb(255 255 255 / 30%);
+}
+
 .pitch-row-label {
   position: absolute;
-  top: 0;
+  top: 5px;
   color: rgb(255 255 255 / 56%);
   font-size: 8px;
   font-weight: 800;
   letter-spacing: 0.14em;
   text-transform: uppercase;
+}
+
+.form-result {
+  display: inline-grid;
+  width: 25px;
+  height: 25px;
+  margin-right: 5px;
+  place-items: center;
+  border-radius: 6px;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 850;
+}
+
+.form-result-w {
+  background: #18824e;
+}
+
+.form-result-d {
+  background: #737b86;
+}
+
+.form-result-l {
+  background: #c23b48;
 }
 
 .pitch-player {
@@ -1064,18 +1106,19 @@ a {
   width: 38px;
   height: 34px;
   place-items: center;
-  border: 2px solid #fff;
-  border-radius: 12px 12px 8px 8px;
-  background: var(--accent);
-  color: #14200c;
+  border: 1px solid rgb(255 255 255 / 90%);
+  clip-path: polygon(25% 0, 40% 0, 50% 12%, 60% 0, 75% 0, 100% 19%, 84% 40%, 75% 32%, 75% 100%, 25% 100%, 25% 32%, 16% 40%, 0 19%);
+  color: #fff;
   font-size: 9px;
   font-weight: 850;
   box-shadow: 0 4px 10px rgb(0 0 0 / 22%);
 }
 
-.pitch-player:hover .pitch-shirt,
+.pitch-player:hover .pitch-shirt {
+  filter: brightness(1.18);
+}
+
 .pitch-player-selected .pitch-shirt {
-  background: #fff;
   outline: 3px solid var(--accent);
   outline-offset: 2px;
 }
@@ -1090,6 +1133,24 @@ a {
 .transfer-lab-controls h3 {
   margin: 0 0 6px;
   font-size: 20px;
+}
+
+.lineup-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.lineup-actions .button {
+  min-width: 0;
+  padding-inline: 8px;
+  font-size: 11px;
+}
+
+.pitch-player-substitution-source .pitch-shirt {
+  outline: 3px solid #ffcf53;
+  outline-offset: 2px;
 }
 
 .transfer-lab-controls .form-stack {
@@ -1319,6 +1380,14 @@ td:first-child {
 }
 
 @media (max-width: 840px) {
+  .transfer-lab-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .transfer-lab-controls {
+    position: static;
+  }
+
   .auth-layout {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -1561,13 +1630,17 @@ td:first-child {
   }
 
   .transfer-pitch {
-    min-height: 440px;
+    min-height: 520px;
     padding: 18px 8px;
   }
 
   .pitch-row {
-    min-height: 84px;
+    min-height: 90px;
     gap: 3px;
+  }
+
+  .pitch-bench-row {
+    min-height: 84px;
   }
 
   .pitch-player {
