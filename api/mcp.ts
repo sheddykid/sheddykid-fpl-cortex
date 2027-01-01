@@ -490,7 +490,7 @@ async function getRecommendationPerformance(userId: string, teamId: number) {
     const effectiveBasePoints = completePlayers ? effectiveStarters.reduce((sum, player) => sum + Number(player.actual_points ?? 0), 0) : null;
     const activeCaptain = captain && Number(captain.actual_minutes) > 0 ? captain : viceCaptain && Number(viceCaptain.actual_minutes) > 0 ? viceCaptain : null;
     const captainMultiplier = chipKey === "3xc" ? 3 : 2;
-    const captainBonus = effectiveBasePoints === null || !activeCaptain ? null : Number(activeCaptain.actual_points ?? 0) * (captainMultiplier - 1);
+    const captainBonus = effectiveBasePoints === null ? null : activeCaptain ? Number(activeCaptain.actual_points ?? 0) * (captainMultiplier - 1) : 0;
     const benchBoostPoints = chipKey === "bboost" && completePlayers ? bench.reduce((sum, player) => sum + Number(player.actual_points ?? 0), 0) : 0;
     const scoredXiPoints = effectiveBasePoints === null || captainBonus === null ? null : effectiveBasePoints + captainBonus + benchBoostPoints;
     const fullyEvaluated = finished && completePlayers && scoredXiPoints !== null;
