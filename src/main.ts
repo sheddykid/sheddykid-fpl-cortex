@@ -3265,7 +3265,7 @@ ${pageMarkup.performance}
       });
       container.append(card);
     }
-    return items.length;
+    return visible.length;
   };
   const renderNewsInbox = (report: z.infer<typeof injuryReportSchema>) => {
     const count = renderInjuryChangeSummary(report);
