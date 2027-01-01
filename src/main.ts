@@ -2958,11 +2958,26 @@ ${pageMarkup.performance}
       const formCell = document.createElement("td");
       formCell.className = "team-form-results";
       formCell.setAttribute("aria-label", team.form ? `Last five: ${team.form.split("").join(", ")}` : "Last five: no results");
-      for (const result of team.form) {
+      for (const [index, result] of [...team.form].entries()) {
         const badge = document.createElement("span");
         badge.className = `form-result form-result-${result.toLowerCase()}`;
         badge.textContent = result;
-        badge.setAttribute("aria-hidden", "true");
+        badge.tabIndex = 0;
+        const match = team.matches?.[index];
+        if (match) {
+          const tooltip = document.createElement("span");
+          tooltip.className = "team-form-tooltip";
+          tooltip.setAttribute("role", "tooltip");
+          const heading = document.createElement("strong");
+          heading.textContent = `GW ${match.gameweek} · ${match.opponent}`;
+          const score = document.createElement("span");
+          score.textContent = `${match.home_team} ${match.home_score}–${match.away_score} ${match.away_team}`;
+          const bookings = document.createElement("span");
+          bookings.textContent = `Bookings · ${team.team}: ${match.team_yellow_cards}Y / ${match.team_red_cards}R · ${match.opponent}: ${match.opponent_yellow_cards}Y / ${match.opponent_red_cards}R`;
+          tooltip.append(heading, score, bookings);
+          badge.append(tooltip);
+          badge.setAttribute("aria-label", `GW ${match.gameweek}, ${match.opponent}, ${match.home_score} to ${match.away_score}. Bookings: ${team.team} ${match.team_yellow_cards} yellow and ${match.team_red_cards} red; ${match.opponent} ${match.opponent_yellow_cards} yellow and ${match.opponent_red_cards} red.`);
+        }
         formCell.append(badge);
       }
       if (!team.form) formCell.textContent = "—";
