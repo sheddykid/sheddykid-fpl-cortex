@@ -33,7 +33,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       is_current: Boolean(event.is_current),
       is_next: Boolean(event.is_next)
     }));
-    res.setHeader("Cache-Control", "public, s-maxage=300, stale-while-revalidate=600");
+    res.setHeader("Cache-Control", "no-store, max-age=0");
     return res.status(200).json({ events });
   } catch {
     return res.status(502).json({ error: "Unable to retrieve the official FPL deadline." });
