@@ -2024,12 +2024,14 @@ ${pageMarkup.performance}
       appendCell(row, item.starting_xi_points === null ? "Pending" : item.starting_xi_points.toFixed(1));
       appendCell(row, item.captain_points === null ? "Pending" : item.captain_points.toFixed(1) + " · " + (item.captain_name ?? ""));
       appendCell(row, item.bench_points === null ? "Pending" : item.bench_points.toFixed(1));
+      const substitutions = (item as typeof item & { auto_substitutions?: Array<{ out: string; in: string }> }).auto_substitutions ?? [];
+      appendCell(row, substitutions.length ? substitutions.map(change => `${change.out} → ${change.in}`).join("; ") : item.finished ? "None" : "Pending");
       appendCell(row, item.recommended_chip);
       appendCell(row, chipLabel(item.actual_chip));
       appendCell(row, item.chip_match === null ? item.status : item.chip_match ? "Matched" : "Different");
       body.append(row);
     }
-    if (!data.snapshots.length) appendEmptyRow(body, "No pre-deadline Planner snapshots have been recorded yet. Open the Planner before an upcoming deadline to start tracking recommendations.", 8);
+    if (!data.snapshots.length) appendEmptyRow(body, "No pre-deadline Planner snapshots have been recorded yet. Open the Planner before an upcoming deadline to start tracking recommendations.", 9);
     const historicalBody = document.getElementById("historical-transfer-review-body");
     const historicalStatus = document.getElementById("historical-transfer-review-status");
     if (historicalBody instanceof HTMLTableSectionElement) {
