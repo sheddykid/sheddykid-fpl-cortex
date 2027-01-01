@@ -431,14 +431,16 @@ async function getRecommendationPerformance(userId: string, teamId: number) {
   const normaliseChip = (value: unknown) => String(value ?? "").toLowerCase().replace(/[ _-]/g, "");
   const snapshots = runs.map(run => {
     const decisions = (run.decisions ?? []).slice().sort((a: any, b: any) => Number(a.rank_order) - Number(b.rank_order));
-    const players: Array<{ name: string; player_id: number | null; position: string; action: string; recommendation_score: number | null; is_captain: boolean; actual_points: number | null; actual_minutes: number | null }> = decisions.map((decision: any) => {
+    const players: Array<{ name: string; player_id: number | null; position: string; element_type: number; action: string; bench_order: number | null; recommendation_score: number | null; is_captain: boolean; is_vice_captain: boolean; actual_points: number | null; actual_minutes: number | null }> = decisions.map((decision: any) => {
       const recommendation = decision.recommendation ?? {};
       const stat = decision.subject_player_season_id ? statMap.get(String(decision.subject_player_season_id) + ":" + Number(run.gameweek)) : null;
-      return { name: recommendation.player?.name ?? "Unknown player", player_id: recommendation.player?.id ?? null, position: recommendation.player?.position ?? "—", action: decision.action, recommendation_score: recommendation.recommendation_score ?? null, is_captain: Boolean(recommendation.is_captain), actual_points: stat ? Number(stat.points ?? 0) : null, actual_minutes: stat ? Number(stat.minutes ?? 0) : null };
+      const position = String(recommendation.player?.position ?? "—");
+      return { name: recommendation.player?.name ?? "Unknown player", player_id: recommendation.player?.id ?? null, position, element_type: positionMap[position.toLowerCase()] ?? 0, action: decision.action, bench_order: recommendation.bench_order == null ? null : Number(recommendation.bench_order), recommendation_score: recommendation.recommendation_score ?? null, is_captain: Boolean(recommendation.is_captain), is_vice_captain: Boolean(recommendation.is_vice_captain), actual_points: stat ? Number(stat.points ?? 0) : null, actual_minutes: stat ? Number(stat.minutes ?? 0) : null };
     });
     const starting = players.filter(player => player.action === "start");
-    const bench = players.filter(player => player.action === "bench");
+    const bench = players.filter(player => player.action === "bench").sort((left, right) => Number(left.bench_order ?? 99) - Number(right.bench_order ?? 99));
     const captain = starting.find(player => player.is_captain) ?? null;
+    const viceCaptain = starting.find(player => player.is_vice_captain) ?? null;
     const sumIfComplete = (items: typeof players) => items.length && items.every(player => player.actual_points !== null) ? items.reduce((sum, player) => sum + Number(player.actual_points), 0) : null;
     const captainPoints = !captain || captain.actual_points === null ? null : Number(captain.actual_points) * 2;
     const event = bootstrap.events.find((item: any) => Number(item.id) === Number(run.gameweek));
@@ -453,12 +455,48 @@ async function getRecommendationPerformance(userId: string, teamId: number) {
       : null;
     const xiPoints = sumIfComplete(starting);
     const benchPoints = sumIfComplete(bench);
-    const fullyEvaluated = finished && xiPoints !== null && benchPoints !== null && captainPoints !== null;
-    const selectionHitRate = fullyEvaluated && starting.length
-      ? starting.filter(player => player.actual_points !== null && Number(player.actual_points) >= 4).length / starting.length * 100
-      : null;
-    const captainHit = fullyEvaluated && captain ? Number(captain.actual_points ?? 0) >= 3 : null;
-    return { gameweek: Number(run.gameweek), generated_at: run.generated_at, deadline_time: run.inputs?.deadline_time ?? null, formation: run.inputs?.formation ?? "—", recommended_chip: recommendedChip, recommended_chip_reason: run.inputs?.recommended_chip_reason ?? "", actual_chip: actualChip, chip_match: chipMatch, starting_xi_points: xiPoints === null ? null : xiPoints + Number(captain?.actual_points ?? 0), bench_points: benchPoints, captain_name: captain?.name ?? null, captain_points: captainPoints, official_team_points: resultMap.get(Number(run.gameweek))?.points ?? null, selection_hit_rate: selectionHitRate, captain_hit: captainHit, finished, evaluated: fullyEvaluated, status: fullyEvaluated ? "Evaluated" : finished ? "Awaiting player statistics" : "Pending", starting_xi: starting, bench };
+    const completePlayers = players.length === 15 && players.every(player => player.actual_points !== null && player.actual_minutes !== null);
+    const autoSubs: Array<{ out: string; in: string; reason: string }> = [];
+    const effectiveStarters = starting.slice();
+    const unusedBench = bench.slice();
+    const positionCount = (items: typeof players, type: number) => items.filter(player => player.element_type === type).length;
+    const formationLegal = (items: typeof players) => positionCount(items, 2) >= 3 && positionCount(items, 3) >= 2 && positionCount(items, 4) >= 1;
+    if (completePlayers) {
+      for (const absent of starting.filter(player => Number(player.actual_minutes) === 0)) {
+        const index = effectiveStarters.findIndex(player => player === absent);
+        if (index < 0) continue;
+        if (absent.element_type === 1) {
+          const keeperIndex = unusedBench.findIndex(player => player.element_type === 1 && Number(player.actual_minutes) > 0);
+          if (keeperIndex >= 0) {
+            const replacement = unusedBench.splice(keeperIndex, 1)[0];
+            effectiveStarters[index] = replacement;
+            autoSubs.push({ out: absent.name, in: replacement.name, reason: "Goalkeeper did not play" });
+          }
+          continue;
+        }
+        for (let benchIndex = 0; benchIndex < unusedBench.length; benchIndex += 1) {
+          const replacement = unusedBench[benchIndex];
+          if (replacement.element_type === 1 || Number(replacement.actual_minutes) === 0) continue;
+          const trial = effectiveStarters.slice();
+          trial[index] = replacement;
+          if (!formationLegal(trial)) continue;
+          effectiveStarters[index] = replacement;
+          unusedBench.splice(benchIndex, 1);
+          autoSubs.push({ out: absent.name, in: replacement.name, reason: "First eligible bench player preserving formation" });
+          break;
+        }
+      }
+    }
+    const effectiveBasePoints = completePlayers ? effectiveStarters.reduce((sum, player) => sum + Number(player.actual_points ?? 0), 0) : null;
+    const activeCaptain = captain && Number(captain.actual_minutes) > 0 ? captain : viceCaptain && Number(viceCaptain.actual_minutes) > 0 ? viceCaptain : null;
+    const captainMultiplier = chipKey === "3xc" ? 3 : 2;
+    const captainBonus = effectiveBasePoints === null || !activeCaptain ? null : Number(activeCaptain.actual_points ?? 0) * (captainMultiplier - 1);
+    const benchBoostPoints = chipKey === "bboost" && completePlayers ? bench.reduce((sum, player) => sum + Number(player.actual_points ?? 0), 0) : 0;
+    const scoredXiPoints = effectiveBasePoints === null || captainBonus === null ? null : effectiveBasePoints + captainBonus + benchBoostPoints;
+    const fullyEvaluated = finished && completePlayers && scoredXiPoints !== null;
+    const selectionHitRate = fullyEvaluated && starting.length ? starting.filter(player => player.actual_points !== null && Number(player.actual_points) >= 4).length / starting.length * 100 : null;
+    const captainHit = fullyEvaluated && activeCaptain ? Number(activeCaptain.actual_points ?? 0) >= 3 : null;
+    return { gameweek: Number(run.gameweek), generated_at: run.generated_at, deadline_time: run.inputs?.deadline_time ?? null, formation: run.inputs?.formation ?? "—", recommended_chip: recommendedChip, recommended_chip_reason: run.inputs?.recommended_chip_reason ?? "", actual_chip: actualChip, chip_match: chipMatch, starting_xi_points: scoredXiPoints, raw_starting_xi_points: xiPoints, bench_points: benchPoints, captain_name: activeCaptain?.name ?? captain?.name ?? null, captain_points: activeCaptain ? Number(activeCaptain.actual_points ?? 0) * captainMultiplier : null, official_team_points: resultMap.get(Number(run.gameweek))?.points ?? null, selection_hit_rate: selectionHitRate, captain_hit: captainHit, auto_substitutions: autoSubs, bench_boost_applied: chipKey === "bboost", triple_captain_applied: chipKey === "3xc", finished, evaluated: fullyEvaluated, status: fullyEvaluated ? "Evaluated" : finished ? "Awaiting complete player statistics" : "Pending", starting_xi: starting, bench };
   });
   const evaluatedSnapshots = snapshots.filter((snapshot: any) => snapshot.evaluated);
   const accuracy = {
