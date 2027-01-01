@@ -2987,6 +2987,23 @@ ${pageMarkup.performance}
           bookings.textContent = `Bookings · ${team.team}: ${match.team_yellow_cards}Y / ${match.team_red_cards}R · ${match.opponent}: ${match.opponent_yellow_cards}Y / ${match.opponent_red_cards}R`;
           tooltip.append(heading, score, bookings);
           badge.append(tooltip);
+          const placeTooltip = () => {
+            tooltip.style.display = "block";
+            const badgeRect = badge.getBoundingClientRect();
+            const tooltipRect = tooltip.getBoundingClientRect();
+            const margin = 12;
+            const top = badgeRect.top >= tooltipRect.height + 18
+              ? badgeRect.top - tooltipRect.height - 10
+              : Math.min(window.innerHeight - tooltipRect.height - margin, badgeRect.bottom + 10);
+            const left = Math.max(margin, Math.min(window.innerWidth - tooltipRect.width - margin,
+              badgeRect.left + badgeRect.width / 2 - tooltipRect.width / 2));
+            tooltip.style.top = `${Math.max(margin, top)}px`;
+            tooltip.style.left = `${left}px`;
+          };
+          badge.addEventListener("pointerenter", placeTooltip);
+          badge.addEventListener("focus", placeTooltip);
+          badge.addEventListener("pointerleave", () => { tooltip.style.display = ""; });
+          badge.addEventListener("blur", () => { tooltip.style.display = ""; });
           badge.setAttribute("aria-label", `GW ${match.gameweek}, ${match.opponent}, ${match.home_score} to ${match.away_score}. Bookings: ${team.team} ${match.team_yellow_cards} yellow and ${match.team_red_cards} red; ${match.opponent} ${match.opponent_yellow_cards} yellow and ${match.opponent_red_cards} red.`);
         }
         formCell.append(badge);
