@@ -236,10 +236,19 @@ const gameweekPlanSchema = z.object({
     matches: z.array(z.object({
       gameweek: z.number().int(),
       opponent: z.string(),
+      opponent_id: z.number().int().optional(),
       home: z.boolean(),
       result: z.string(),
       goals_for: z.number().int(),
-      goals_against: z.number().int()
+      goals_against: z.number().int(),
+      home_team: z.string(),
+      away_team: z.string(),
+      home_score: z.number(),
+      away_score: z.number(),
+      team_yellow_cards: z.number(),
+      opponent_yellow_cards: z.number(),
+      team_red_cards: z.number(),
+      opponent_red_cards: z.number()
     }))
   }).passthrough()),
   team_form_updated_at: z.string(),
