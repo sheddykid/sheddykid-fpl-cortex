@@ -1,0 +1,39 @@
+{
+  "args": [],
+  "capabilities": {
+    "match_output": false,
+    "name_args": [],
+    "resume_args": [
+      "resume",
+      "--last"
+    ],
+    "resume_id_args": [
+      "resume",
+      "{UUID}"
+    ],
+    "resume_picker_args": [],
+    "runtime_default_command": "",
+    "runtime_yolo_command": "",
+    "session_id_args": [],
+    "signals": {
+      "attention": [],
+      "busy": [],
+      "idle": [],
+      "pending": []
+    },
+    "yolo_args": [
+      "--yolo"
+    ]
+  },
+  "color": "#0064e0",
+  "command": "muse",
+  "display_name": "muse",
+  "icon_id": "muse",
+  "id": "muse",
+  "kind": "agent",
+  "post_launch_capture": {
+    "command": "ls -td \"${XDG_DATA_HOME:-$HOME/.local/share}/muse/sessions\"/*/*/*/*/ 2>/dev/null | head -1 | sed \"s:/*$::;s:.*/::\""
+  },
+  "sandbox_allowed_hosts": [],
+  "work_done": true
+}

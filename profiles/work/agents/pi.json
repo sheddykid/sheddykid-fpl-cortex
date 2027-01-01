@@ -1,0 +1,39 @@
+{
+  "args": [],
+  "capabilities": {
+    "match_output": false,
+    "name_args": [
+      "--name",
+      "{WORKSPACE_SLUG}"
+    ],
+    "resume_args": [
+      "--continue"
+    ],
+    "resume_id_args": [
+      "--session-id",
+      "{UUID}"
+    ],
+    "resume_picker_args": [],
+    "runtime_default_command": "",
+    "runtime_yolo_command": "",
+    "session_id_args": [
+      "--session-id",
+      "{UUID}"
+    ],
+    "signals": {
+      "attention": [],
+      "busy": [],
+      "idle": [],
+      "pending": []
+    },
+    "yolo_args": []
+  },
+  "color": "#09090b",
+  "command": "pi",
+  "display_name": "pi",
+  "icon_id": "pi",
+  "id": "pi",
+  "kind": "agent",
+  "sandbox_allowed_hosts": [],
+  "work_done": true
+}

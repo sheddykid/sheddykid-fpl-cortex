@@ -1,0 +1,40 @@
+{
+  "args": [],
+  "capabilities": {
+    "match_output": false,
+    "name_args": [],
+    "resume_args": [
+      "--continue"
+    ],
+    "resume_id_args": [
+      "--resume",
+      "{UUID}"
+    ],
+    "resume_picker_args": [
+      "--resume"
+    ],
+    "runtime_default_command": "",
+    "runtime_yolo_command": "",
+    "session_id_args": [],
+    "signals": {
+      "attention": [],
+      "busy": [
+        "^π\\s*[\\u2800-\\u28FF]",
+        "^π\\s+[^\\s>]"
+      ],
+      "idle": [
+        "^π\\s*>"
+      ],
+      "pending": []
+    },
+    "yolo_args": []
+  },
+  "color": "#39acea",
+  "command": "omp",
+  "display_name": "omp",
+  "icon_id": "omp",
+  "id": "omp",
+  "kind": "agent",
+  "sandbox_allowed_hosts": [],
+  "work_done": true
+}
