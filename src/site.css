@@ -1075,6 +1075,54 @@ a {
   background: #c23b48;
 }
 
+.form-result {
+  position: relative;
+  cursor: help;
+  outline-offset: 3px;
+}
+
+.team-form-tooltip {
+  position: absolute;
+  z-index: 30;
+  top: calc(100% + 9px);
+  left: 50%;
+  display: none;
+  width: max-content;
+  max-width: min(290px, 78vw);
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--surface, #101820);
+  color: var(--text, #fff);
+  box-shadow: 0 10px 28px rgb(0 0 0 / 24%);
+  text-align: left;
+  white-space: normal;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.team-form-tooltip strong,
+.team-form-tooltip span {
+  display: block;
+  line-height: 1.45;
+}
+
+.team-form-tooltip strong {
+  margin-bottom: 3px;
+  font-size: 11px;
+}
+
+.team-form-tooltip span {
+  font-size: 10px;
+  font-weight: 500;
+}
+
+.form-result:hover .team-form-tooltip,
+.form-result:focus .team-form-tooltip,
+.form-result:focus-within .team-form-tooltip {
+  display: block;
+}
+
 .pitch-player {
   display: grid;
   z-index: 1;
