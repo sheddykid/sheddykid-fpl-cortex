@@ -462,29 +462,33 @@ async function getRecommendationPerformance(userId: string, teamId: number) {
     const positionCount = (items: typeof players, type: number) => items.filter(player => player.element_type === type).length;
     const formationLegal = (items: typeof players) => positionCount(items, 2) >= 3 && positionCount(items, 3) >= 2 && positionCount(items, 4) >= 1;
     if (completePlayers) {
-      for (const absent of starting.filter(player => Number(player.actual_minutes) === 0)) {
-        const index = effectiveStarters.findIndex(player => player === absent);
-        if (index < 0) continue;
-        if (absent.element_type === 1) {
-          const keeperIndex = unusedBench.findIndex(player => player.element_type === 1 && Number(player.actual_minutes) > 0);
-          if (keeperIndex >= 0) {
-            const replacement = unusedBench.splice(keeperIndex, 1)[0];
-            effectiveStarters[index] = replacement;
-            autoSubs.push({ out: absent.name, in: replacement.name, reason: "Goalkeeper did not play" });
-          }
-          continue;
+      const absentKeeper = effectiveStarters.findIndex(player => player.element_type === 1 && Number(player.actual_minutes) === 0);
+      if (absentKeeper >= 0) {
+        const keeperIndex = unusedBench.findIndex(player => player.element_type === 1 && Number(player.actual_minutes) > 0);
+        if (keeperIndex >= 0) {
+          const replacement = unusedBench.splice(keeperIndex, 1)[0];
+          const outgoing = effectiveStarters[absentKeeper];
+          effectiveStarters[absentKeeper] = replacement;
+          autoSubs.push({ out: outgoing.name, in: replacement.name, reason: "Goalkeeper did not play" });
         }
-        for (let benchIndex = 0; benchIndex < unusedBench.length; benchIndex += 1) {
-          const replacement = unusedBench[benchIndex];
-          if (replacement.element_type === 1 || Number(replacement.actual_minutes) === 0) continue;
-          const trial = effectiveStarters.slice();
-          trial[index] = replacement;
-          if (!formationLegal(trial)) continue;
-          effectiveStarters[index] = replacement;
-          unusedBench.splice(benchIndex, 1);
-          autoSubs.push({ out: absent.name, in: replacement.name, reason: "First eligible bench player preserving formation" });
-          break;
-        }
+      }
+      // FPL processes available outfield substitutes in bench order. For each,
+      // use the first absent starter it can replace without breaking formation.
+      for (let benchIndex = 0; benchIndex < unusedBench.length; benchIndex += 1) {
+        const replacement = unusedBench[benchIndex];
+        if (replacement.element_type === 1 || Number(replacement.actual_minutes) === 0) continue;
+        const absentIndex = effectiveStarters.findIndex(player => player.element_type !== 1 && Number(player.actual_minutes) === 0
+          && (() => {
+            const trial = effectiveStarters.slice();
+            trial[effectiveStarters.indexOf(player)] = replacement;
+            return formationLegal(trial);
+          })());
+        if (absentIndex < 0) continue;
+        const outgoing = effectiveStarters[absentIndex];
+        effectiveStarters[absentIndex] = replacement;
+        unusedBench.splice(benchIndex, 1);
+        benchIndex -= 1;
+        autoSubs.push({ out: outgoing.name, in: replacement.name, reason: "Bench order; legal formation preserved" });
       }
     }
     const effectiveBasePoints = completePlayers ? effectiveStarters.reduce((sum, player) => sum + Number(player.actual_points ?? 0), 0) : null;
