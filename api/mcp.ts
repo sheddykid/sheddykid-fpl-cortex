@@ -1224,13 +1224,30 @@ async function execute(name:string,a:any,userId?:string) {
           const goalsAgainst = Number(home ? fixture.team_a_score : fixture.team_h_score);
           const result = goalsFor > goalsAgainst ? "W" : goalsFor < goalsAgainst ? "L" : "D";
           const opponentId = home ? fixture.team_a : fixture.team_h;
+          const bookingTotal = (identifier: string, side: "h" | "a") => {
+            const stat = Array.isArray(fixture.stats) ? fixture.stats.find((item: any) => item.identifier === identifier) : null;
+            return Array.isArray(stat?.[side]) ? stat[side].reduce((sum: number, item: any) => sum + Number(item.value ?? 0), 0) : 0;
+          };
+          const homeYellow = bookingTotal("yellow_cards", "h");
+          const awayYellow = bookingTotal("yellow_cards", "a");
+          const homeRed = bookingTotal("red_cards", "h");
+          const awayRed = bookingTotal("red_cards", "a");
           return {
             gameweek: Number(fixture.event ?? 0),
             opponent: b.teams.find(candidate => candidate.id === opponentId)?.name ?? "Unknown",
+            opponent_id: opponentId,
             home,
             result,
             goals_for: goalsFor,
-            goals_against: goalsAgainst
+            goals_against: goalsAgainst,
+            home_team: b.teams.find(candidate => candidate.id === fixture.team_h)?.name ?? "Unknown",
+            away_team: b.teams.find(candidate => candidate.id === fixture.team_a)?.name ?? "Unknown",
+            home_score: Number(fixture.team_h_score),
+            away_score: Number(fixture.team_a_score),
+            team_yellow_cards: home ? homeYellow : awayYellow,
+            opponent_yellow_cards: home ? awayYellow : homeYellow,
+            team_red_cards: home ? homeRed : awayRed,
+            opponent_red_cards: home ? awayRed : homeRed
           };
         });
         const wins = matches.filter(match => match.result === "W").length;
