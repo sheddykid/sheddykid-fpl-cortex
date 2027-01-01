@@ -1,0 +1,36 @@
+{
+  "args": [],
+  "capabilities": {
+    "match_output": false,
+    "name_args": [],
+    "resume_args": [
+      "resume",
+      "--last"
+    ],
+    "resume_id_args": [
+      "resume",
+      "{UUID}"
+    ],
+    "resume_picker_args": [],
+    "runtime_default_command": "",
+    "runtime_yolo_command": "",
+    "session_id_args": [],
+    "signals": {
+      "attention": [],
+      "busy": [],
+      "idle": [],
+      "pending": []
+    },
+    "yolo_args": [
+      "--dangerously-bypass-approvals-and-sandbox"
+    ]
+  },
+  "color": "#16a34a",
+  "command": "codex",
+  "display_name": "codex",
+  "icon_id": "codex",
+  "id": "codex",
+  "kind": "agent",
+  "sandbox_allowed_hosts": [],
+  "work_done": true
+}

@@ -1,0 +1,35 @@
+{
+  "args": [],
+  "capabilities": {
+    "match_output": false,
+    "name_args": [],
+    "resume_args": [
+      "--continue"
+    ],
+    "resume_id_args": [
+      "--conversation",
+      "{UUID}"
+    ],
+    "resume_picker_args": [],
+    "runtime_default_command": "",
+    "runtime_yolo_command": "",
+    "session_id_args": [],
+    "signals": {
+      "attention": [],
+      "busy": [],
+      "idle": [],
+      "pending": []
+    },
+    "yolo_args": [
+      "--dangerously-skip-permissions"
+    ]
+  },
+  "color": "#8b5cf6",
+  "command": "agy",
+  "display_name": "Antigravity",
+  "icon_id": "agy",
+  "id": "agy",
+  "kind": "agent",
+  "sandbox_allowed_hosts": [],
+  "work_done": true
+}

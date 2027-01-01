@@ -1,0 +1,39 @@
+{
+  "args": [],
+  "capabilities": {
+    "match_output": false,
+    "name_args": [],
+    "resume_args": [
+      "--continue"
+    ],
+    "resume_id_args": [
+      "--resume",
+      "{UUID}"
+    ],
+    "resume_picker_args": [],
+    "runtime_default_command": "",
+    "runtime_yolo_command": "",
+    "session_id_args": [],
+    "signals": {
+      "attention": [],
+      "busy": [],
+      "idle": [],
+      "pending": []
+    },
+    "yolo_args": [
+      "--permission-mode",
+      "dangerous"
+    ]
+  },
+  "color": "#3969ca",
+  "command": "devin",
+  "display_name": "devin",
+  "icon_id": "devin",
+  "id": "devin",
+  "kind": "agent",
+  "post_launch_capture": {
+    "command": "devin list --format csv 2>/dev/null | tail -n +2 | head -1 | cut -d, -f1"
+  },
+  "sandbox_allowed_hosts": [],
+  "work_done": true
+}

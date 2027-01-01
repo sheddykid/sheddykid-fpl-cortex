@@ -1,0 +1,32 @@
+{
+  "args": [],
+  "capabilities": {
+    "match_output": false,
+    "name_args": [],
+    "resume_args": [
+      "--continue"
+    ],
+    "resume_id_args": [],
+    "resume_picker_args": [],
+    "runtime_default_command": "",
+    "runtime_yolo_command": "",
+    "session_id_args": [],
+    "signals": {
+      "attention": [],
+      "busy": [],
+      "idle": [],
+      "pending": []
+    },
+    "yolo_args": [
+      "--yolo"
+    ]
+  },
+  "color": "#6b7280",
+  "command": "cursor-agent",
+  "display_name": "cursor",
+  "icon_id": "cursor",
+  "id": "cursor",
+  "kind": "agent",
+  "sandbox_allowed_hosts": [],
+  "work_done": true
+}

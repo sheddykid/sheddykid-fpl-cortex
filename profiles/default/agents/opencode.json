@@ -1,0 +1,36 @@
+{
+  "args": [],
+  "capabilities": {
+    "match_output": false,
+    "name_args": [],
+    "resume_args": [
+      "--continue"
+    ],
+    "resume_id_args": [
+      "--session",
+      "{UUID}"
+    ],
+    "resume_picker_args": [],
+    "runtime_default_command": "",
+    "runtime_yolo_command": "",
+    "session_id_args": [],
+    "signals": {
+      "attention": [],
+      "busy": [],
+      "idle": [],
+      "pending": []
+    },
+    "yolo_args": []
+  },
+  "color": "#cfcecd",
+  "command": "opencode",
+  "display_name": "opencode",
+  "icon_id": "opencode",
+  "id": "opencode",
+  "kind": "agent",
+  "post_launch_capture": {
+    "command": "opencode session list --format json | awk -v d=\"\\\"$(pwd -P)\\\"\" '/\"id\":/ { id = $2 } /\"directory\":/ && $2 == d { gsub(/[\",]/, \"\", id); print id; exit }'"
+  },
+  "sandbox_allowed_hosts": [],
+  "work_done": true
+}

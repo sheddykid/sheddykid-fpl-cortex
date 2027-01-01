@@ -1,0 +1,18 @@
+{
+  "auto_install_hooks": true,
+  "close_action": null,
+  "customizations_enabled": null,
+  "docker_rebuild_auto": false,
+  "docker_rebuild_frequency": "daily",
+  "fetch_before_create": null,
+  "file_tree_exclude": [],
+  "sandbox_default_allowed_hosts": [],
+  "tray_enabled": null,
+  "worktree_symlink_paths": [
+    ".claude",
+    ".gemini",
+    ".codex",
+    ".mcp.json",
+    ".devin"
+  ]
+}
