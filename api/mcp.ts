@@ -291,12 +291,6 @@ async function getMyTeam(userId: string, fplManagerId?: number) {
           const incoming = liveElements.get(Number(substitution.element_in)) ?? 0;
           score += incoming - outgoing;
         }
-        // Bench Boost makes every bench player's live points count.
-        if (chip === "bboost" || chip === "bench_boost") {
-          const benchPoints = picks.filter((pick: any) => Number(pick.position) > 11)
-            .reduce((total: number, pick: any) => total + (liveElements.get(Number(pick.element)) ?? 0), 0);
-          score += benchPoints;
-        }
         liveGameweekPoints = score;
       }
     } catch {
