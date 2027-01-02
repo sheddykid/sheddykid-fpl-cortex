@@ -2152,7 +2152,7 @@ ${pageMarkup.performance}
     setPageNotice("Loading transfer decisions and actual FPL transfers…");
     const response = transferDecisionHistorySchema.safeParse(await callMcpTool("get_transfer_decision_history",{team_id:selectedManagerId,limit:25}));
     if (!response.success) throw new Error("Transfer decision history returned an unexpected response.");
-    renderTransferDecisionHistory(response.data); setPageNotice("Transfer decision history loaded.","success");
+    renderTransferDecisionHistory(response.data); setPageNotice("");
   };
 
   const showPage = async (page: PageId) => {
