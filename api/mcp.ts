@@ -279,7 +279,6 @@ async function getMyTeam(userId: string, fplManagerId?: number) {
       );
       const picks = Array.isArray(currentPicks?.picks) ? currentPicks.picks : [];
       if (picks.length === 15) {
-        const chip = String(currentPicks?.active_chip ?? "").toLowerCase();
         let score = picks.reduce((total: number, pick: any) => {
           const points = liveElements.get(Number(pick.element)) ?? 0;
           const multiplier = Number(pick.multiplier ?? 0);
