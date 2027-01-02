@@ -263,6 +263,46 @@ async function getMyTeam(userId: string, fplManagerId?: number) {
   }
 
   const currentGameweek = liveEntry?.current_event ?? snapshot?.gameweek ?? results[0]?.gameweek ?? null;
+  // FPL entry/history endpoints do not provide continuously refreshed in-progress
+  // squad points. Pull the official live event feed and current picks separately.
+  let liveGameweekPoints: number | null = null;
+  if (currentGameweek !== null) {
+    try {
+      const [eventLive, currentPicks] = await Promise.all([
+        get<any>(`event/${currentGameweek}/live/`),
+        get<any>(`entry/${manager.fpl_manager_id}/event/${currentGameweek}/picks/`)
+      ]);
+      const liveElements = new Map<number, number>(
+        (Array.isArray(eventLive?.elements) ? eventLive.elements : []).map((item: any) => [
+          Number(item.id), Number(item.stats?.total_points ?? 0)
+        ])
+      );
+      const picks = Array.isArray(currentPicks?.picks) ? currentPicks.picks : [];
+      if (picks.length === 15) {
+        const chip = String(currentPicks?.active_chip ?? "").toLowerCase();
+        let score = picks.reduce((total: number, pick: any) => {
+          const points = liveElements.get(Number(pick.element)) ?? 0;
+          const multiplier = Number(pick.multiplier ?? 0);
+          return total + points * multiplier;
+        }, 0);
+        // Apply official automatic substitutions when the picks response provides them.
+        for (const substitution of Array.isArray(currentPicks?.automatic_subs) ? currentPicks.automatic_subs : []) {
+          const outgoing = liveElements.get(Number(substitution.element_out)) ?? 0;
+          const incoming = liveElements.get(Number(substitution.element_in)) ?? 0;
+          score += incoming - outgoing;
+        }
+        // Bench Boost makes every bench player's live points count.
+        if (chip === "bboost" || chip === "bench_boost") {
+          const benchPoints = picks.filter((pick: any) => Number(pick.position) > 11)
+            .reduce((total: number, pick: any) => total + (liveElements.get(Number(pick.element)) ?? 0), 0);
+          score += benchPoints;
+        }
+        liveGameweekPoints = score;
+      }
+    } catch {
+      // If FPL blocks the live feed or current picks endpoint, retain last known points.
+    }
+  }
   // Rebuild the bank from the official season history. Wildcard/Free Hit weeks
   // preserve previously banked transfers, but consume that week's new free transfer.
   const historyRows = (liveHistory?.length ? liveHistory : transferHistory).slice().sort(
@@ -298,8 +338,11 @@ async function getMyTeam(userId: string, fplManagerId?: number) {
     current_gameweek: currentGameweek,
     live: {
       gameweek: liveHistory?.at(-1)?.event ?? currentGameweek,
-      points: liveHistory?.at(-1)?.points ?? results[0]?.points ?? null,
-      overall_points: liveEntry?.summary_overall_points ?? liveHistory?.at(-1)?.total_points ?? null,
+      points: liveGameweekPoints ?? liveHistory?.find((week: any) => Number(week.event) === currentGameweek)?.points ?? liveHistory?.at(-1)?.points ?? results[0]?.points ?? null,
+      overall_points: liveGameweekPoints !== null
+        ? ((liveHistory ?? []).filter((week: any) => Number(week.event) < Number(currentGameweek))
+            .sort((left: any, right: any) => Number(right.event) - Number(left.event))[0]?.total_points ?? liveEntry?.summary_overall_points ?? null) + liveGameweekPoints
+        : liveEntry?.summary_overall_points ?? liveHistory?.at(-1)?.total_points ?? null,
       overall_rank: liveEntry?.summary_overall_rank ?? liveHistory?.at(-1)?.overall_rank ?? results[0]?.overall_rank ?? null,
       gameweek_rank: liveHistory?.at(-1)?.rank ?? results[0]?.gameweek_rank ?? null,
       bank_m: liveHistory?.at(-1)?.bank != null ? Number(liveHistory.at(-1).bank) / 10 : snapshot?.bank_tenths == null ? null : snapshot.bank_tenths / 10,
