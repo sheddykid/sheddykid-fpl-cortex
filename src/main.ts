@@ -1669,7 +1669,7 @@ ${pageMarkup.performance}
         } finally {
           autoSyncInFlight = false;
         }
-      }, 60_000);
+      }, 30_000);
     }
     if (dataRefreshTimer === null) {
       dataRefreshTimer = window.setInterval(async () => {
